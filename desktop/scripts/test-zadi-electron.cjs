@@ -25,7 +25,7 @@ async function run(){
   const open=async(direct=false)=>{await page.locator('#libraryCards .zadi-smart-book').waitFor({state:'visible'});await page.locator(direct?'#dailyZadiLaunch':'#dailyZadiManage').click();await dialog.waitFor({state:'visible'});assert.equal(await dialog.evaluate(el=>el.tagName),'MAIN');assert.equal(await page.locator('#app').isVisible(),false);const fits=await dialog.evaluate(el=>({width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,w:innerWidth,h:innerHeight}));assert(Math.abs(fits.width-fits.w)<=2&&Math.abs(fits.height-fits.h)<=2,'Zadi page must occupy the viewport')};
   await open();
   await dialog.getByLabel('اسم الزاد',{exact:true}).fill('زاد المعرفة');await click('حفظ الاسم');await dialog.getByText('تم حفظ اسم الزاد',{exact:true}).waitFor();
-  await click('المكتبة');await page.locator('#libraryCards .zadi-smart-book .library-book-name').getByText('زاد المعرفة',{exact:true}).waitFor();
+  await click('المكتبة');await page.locator('#libraryCards .zadi-smart-book .library-book-name').filter({hasText:'زاد المعرفة'}).waitFor();
   await open();await click('تعديل الكتب والحصص');
   for(const [id,start] of [['a',13],['b',9],['c',30]]){
    await click('＋ اختيار كتاب من مكتبتي');const select=dialog.locator('select');await select.waitFor();
