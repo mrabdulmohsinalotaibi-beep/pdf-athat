@@ -26,3 +26,11 @@ assert(app.includes('await save("strokes",s);strokes.push(s)'),'Ink must be stor
 assert(app.includes('let editing=false;'),'Undo and redo must have an operation lock');
 console.log('PASS: local PDF engines, original-preserving controls and annotation layer');
 
+
+const main=fs.readFileSync(path.join(__dirname,'../main.cjs'),'utf8');
+const sanitizedFileName=Function(main.slice(main.indexOf('function sanitizedFileName'),main.indexOf('ipcMain.handle'))+'return sanitizedFileName')();
+assert.equal(sanitizedFileName('Zadi-2026-12-02.pdf','pdf'),'Zadi-2026-12-02.pdf');
+assert.equal(sanitizedFileName('ATHAT-test.pdf','pdf'),'ATHAT-test.pdf');
+assert.equal(sanitizedFileName('كتاب.pdf','pdf'),'كتاب.pdf');
+assert.equal(sanitizedFileName('../bad\\file.pdf','pdf'),'.._bad_file.pdf');
+assert.equal(sanitizedFileName('a\u0000b','backup'),'a_b.athatbackup');
