@@ -39,6 +39,8 @@ async function exercise(browserType,device,label,base){
   const click=async name=>dialog.getByRole('button',{name,exact:true}).click({timeout:45000});
   const open=async(direct=false)=>{await page.locator('#libraryCards .zadi-smart-book').waitFor({state:'visible'});await page.locator(direct?'#dailyZadiLaunch':'#dailyZadiManage').click();await dialog.waitFor({state:'visible'});assert.equal(await dialog.evaluate(el=>el.tagName),'MAIN');assert.equal(await page.locator('#app').isVisible(),false);const fits=await dialog.evaluate(el=>({width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,w:innerWidth,h:innerHeight}));assert(Math.abs(fits.width-fits.w)<=2&&Math.abs(fits.height-fits.h)<=2,'Zadi page must occupy the viewport')};
   await page.locator('#libraryQuickZadi').click();await dialog.waitFor({state:'visible'});
+  await dialog.getByLabel('اسم الورد',{exact:true}).fill('الورد الأول');await click('إنشاء الورد الجديد');await dialog.getByRole('heading',{name:'خطتي القرائية'}).waitFor();
+  await click('المكتبة');await open();
   await dialog.getByLabel('اسم الزاد',{exact:true}).fill('زاد المعرفة');await click('حفظ الاسم');await dialog.getByText('تم حفظ اسم الزاد',{exact:true}).waitFor();
   await click('المكتبة');await page.locator('#libraryCards .zadi-smart-book .library-book-name').filter({hasText:'زاد المعرفة'}).waitFor();
   await open();await click('تعديل الكتب والحصص');
@@ -53,7 +55,7 @@ async function exercise(browserType,device,label,base){
    await click('حفظ الخطة');
    await dialog.getByRole('heading',{name:'خطتي القرائية'}).waitFor();
   }
-  const state=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('pdf-athat-zadi-v1:pdf-athat-v1')));
+  const state=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('pdf-athat-zadi-v1:pdf-athat-v1')).plans[0]);
   assert.deepEqual((await state()).books.map(b=>[b.id,b.start,b.next,b.quota]),[[idFor.a,13,13,2],[idFor.b,9,9,2],[idFor.c,30,30,2]]);
   await click('ابدأ / استأنف زاد اليوم');
   const next=dialog.getByRole('button',{name:'تمت قراءة الصفحة · التالي',exact:true});
@@ -68,7 +70,7 @@ async function exercise(browserType,device,label,base){
   const s=await state();assert.equal(s.name,'زاد المعرفة');assert.equal(Object.values(s.sessions)[0].celebrated,true);assert.deepEqual(s.books.map(b=>b.next),[15,11,32]);assert.equal(s.notes[0].text,'اختبار الفائدة');
   const current=Object.values(s.sessions)[0];assert.equal(current.items.reduce((n,x)=>n+x.read,0),6);
   // Reopen completed Zadi directly; review backward and forward across books.
-  await click('المكتبة');await page.locator('#libraryQuickZadiRead').click();
+  await click('المكتبة');await page.locator('#libraryQuickZadiRead').click();await click('فتح الورد');
   const displayed=async n=>{await dialog.locator('canvas[aria-label="صفحة الملف '+n+'"]').waitFor({timeout:45000});await dialog.locator('.zadi-reader-controls .primary-btn').waitFor({state:'visible'})};
   await displayed(13);assert.equal(await dialog.getByRole('button',{name:'السابق',exact:true}).isDisabled(),true);
   await click('التالي');await displayed(14);await click('التالي');await displayed(9);
@@ -86,6 +88,10 @@ async function exercise(browserType,device,label,base){
   const exported=await download.path();assert(exported,'Missing exported PDF');
   assert.equal((await PDFDocument.load(fs.readFileSync(exported))).getPageCount(),6);
   assert.deepEqual(errors,[],'Unexpected browser errors');
+  await click('المكتبة');await page.locator('#libraryQuickZadi').click();await dialog.getByRole('heading',{name:'إنشاء ورد جديد',exact:true}).waitFor();assert.equal(await dialog.getByLabel('اسم الورد',{exact:true}).inputValue(),'الورد الثاني');await click('إنشاء الورد الجديد');await dialog.getByRole('heading',{name:'خطتي القرائية'}).waitFor();
+  const collection=await page.evaluate(()=>JSON.parse(localStorage.getItem('pdf-athat-zadi-v1:pdf-athat-v1')));
+  assert.equal(collection.plans.length,2);assert.deepEqual(collection.plans[0],s);assert.equal(collection.plans[1].books.length,0);assert.deepEqual(collection.plans[1].sessions,{});
+  await click('المكتبة');assert.equal(await page.locator('#libraryCards .zadi-smart-book').count(),2);
   console.log('PASS: '+label+' mobile viewport, real PDF preview, 3-book sequence, persisted resume and six-page export');
  }catch(error){if(page)try{fs.mkdirSync(path.join(root,'test-results'),{recursive:true});await page.screenshot({path:path.join(root,'test-results','zadi-'+label+'.png')})}catch{}throw error}
  finally{if(browser)await browser.close()}
