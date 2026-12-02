@@ -11,7 +11,8 @@
     "dist:linux": "npm run build:offline && electron-builder --linux AppImage",
     "dist:mac": "npm run build:offline && electron-builder --mac dmg --x64 --arm64",
     "test:offline": "npm run build:offline && node --check main.cjs && node --check scripts/build-offline.cjs && node scripts/check-module.cjs && node scripts/test-offline.cjs && node scripts/test-pdf-engine.cjs",
-    "test:electron": "node scripts/test-electron.cjs"
+    "test:electron": "npm run test:zadi && node scripts/test-electron.cjs",
+    "test:zadi": "node scripts/test-zadi-electron.cjs"
   },
   "dependencies": {
     "pdfjs-dist": "5.4.394",
