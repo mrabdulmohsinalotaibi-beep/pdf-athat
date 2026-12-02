@@ -52,7 +52,7 @@ test('reject invalid ranges and prototype pollution keys; drop unavailable PDF r
 });
 
 test('Zadi is a virtual book in the library with a dedicated page, not a modal',()=>{
- assert.match(app,/if\(smartCard\)frag\.append\(smartCard\)/);
+ assert.match(app,/for\(const smartCard of smartCards\)frag\.append\(smartCard\)/);
  assert.match(source,/node\("main",undefined,"zadi-page"\)/);
  assert.match(source,/dialog\.id="dailyZadiPage"/);
  assert.doesNotMatch(source,/dialog\.showModal\(/);
