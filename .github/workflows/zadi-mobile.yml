@@ -1,0 +1,46 @@
+name: Zadi mobile browser tests
+on:
+  pull_request:
+    paths:
+      - 'app-v2.js'
+      - 'style.css'
+      - 'index.html'
+      - 'desktop/**'
+      - '.github/workflows/zadi-mobile.yml'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'app-v2.js'
+      - 'style.css'
+      - 'index.html'
+      - 'desktop/**'
+      - '.github/workflows/zadi-mobile.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, webkit]
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npm run build:offline
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: node scripts/test-zadi-browser.cjs ${{ matrix.engine }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: zadi-mobile-${{ matrix.engine }}-failure
+          path: desktop/test-results/
+          if-no-files-found: ignore

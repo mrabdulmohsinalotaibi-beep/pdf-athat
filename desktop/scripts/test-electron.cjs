@@ -71,9 +71,10 @@ async function run(){
   });
   await page.waitForFunction(()=>document.documentElement.dataset.ready==='yes',null,{timeout:45000});
   await page.locator('#file').setInputFiles({name:'ATHAT-test.pdf',mimeType:'application/pdf',buffer:original});
-  await page.waitForFunction(()=>document.querySelector('#pages')?.textContent?.includes(' / 2'),null,{timeout:45000});
+  await page.waitForFunction(()=>document.querySelector('#readerPageInfo')?.textContent?.includes(' / 2'),null,{timeout:45000});
   await expectCount(page,'documents',1);
-  await page.locator('#revealControls').click();
+  await page.locator('#readerFab').click();
+  await page.locator('#viewer.editing-mode #inkCanvas').waitFor({state:'visible'});
   await page.locator('#pen').click();
   const ink=page.locator('#inkCanvas');
   await ink.scrollIntoViewIfNeeded();
@@ -96,16 +97,22 @@ async function run(){
   await page.locator('#annotationSave').click();
   await expectCount(page,'strokes',2);
 
-  await page.locator('#downloadOriginal').click();
+  await page.mouse.move(300,20);
+  await page.locator('#readerMenuBtn').click();
+  await page.locator('#readerOriginal').click();
   const originalPath=await awaitSavedFile('ATHAT-test.pdf');
   assert.equal(hash(fs.readFileSync(originalPath)),hash(original),'Original PDF bytes changed');
 
-  await page.locator('#download').click();
+  await page.mouse.move(300,20);
+  await page.locator('#readerMenuBtn').click();
+  await page.locator('#readerExport').click();
   const annotatedPath=await awaitSavedFile('ATHAT-test-ATHAT.pdf');
   assert.notEqual(hash(fs.readFileSync(annotatedPath)),hash(original),'Annotated copy must differ');
   assert.equal((await PDFDocument.load(fs.readFileSync(annotatedPath))).getPageCount(),2);
 
-  await page.locator('#libraryToggle').click();
+  await page.mouse.move(300,20);
+  await page.locator('#readerBack').click();
+  await page.locator('#libraryPage').waitFor({state:'visible'});
   await page.locator('#backupExport').evaluate(el=>el.click());
   const password='ATHAT-test-password-2026';
   const passwordDialog=page.locator('.backup-password-dialog');
