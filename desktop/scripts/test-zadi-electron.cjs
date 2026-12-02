@@ -20,9 +20,9 @@ async function run(){
    await new Promise((ok,no)=>{const tx=db.transaction('documents','readwrite');tx.oncomplete=ok;tx.onerror=()=>no(tx.error);for(const d of originals)tx.objectStore('documents').add({id:d.id,name:d.name,file:new File([new Uint8Array(d.bytes)],d.name,{type:'application/pdf'}),totalPages:d.count,updated:Date.now(),uploadedAt:Date.now(),lastPage:1})});db.close();
   },originals);
   await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.ready==='yes',null,{timeout:45000});
-  const dialog=page.locator('#dailyZadiDialog');
+  const dialog=page.locator('#dailyZadiPage');
   const click=async name=>dialog.getByRole('button',{name,exact:true}).click({timeout:45000});
-  const open=async()=>{await page.locator('#dailyZadiLaunch').click();await dialog.waitFor({state:'visible'})};
+  const open=async(direct=false)=>{await page.locator('#libraryCards .zadi-smart-book').waitFor({state:'visible'});await page.locator(direct?'#dailyZadiLaunch':'#dailyZadiManage').click();await dialog.waitFor({state:'visible'});assert.equal(await dialog.evaluate(el=>el.tagName),'MAIN');assert.equal(await page.locator('#app').isVisible(),false);const fits=await dialog.evaluate(el=>({width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,w:innerWidth,h:innerHeight}));assert(Math.abs(fits.width-fits.w)<=2&&Math.abs(fits.height-fits.h)<=2,'Zadi page must occupy the viewport')};
   await open();
   for(const [id,start] of [['a',13],['b',9],['c',30]]){
    await click('＋ اختيار كتاب من مكتبتي');const select=dialog.locator('select');await select.waitFor();
@@ -30,7 +30,7 @@ async function run(){
    if(await select.inputValue()!==id){await select.selectOption(id);await dialog.getByLabel('صفحة البداية',{exact:true}).waitFor({timeout:45000})}
    await dialog.getByLabel('صفحة البداية',{exact:true}).fill(String(start));
    await dialog.getByLabel('الصفحات يوميًا',{exact:true}).fill('2');
-   if(id==='a'){await click('معاينة صفحة البداية');await dialog.locator('canvas[aria-label="صفحة الملف 13"]').waitFor({timeout:45000});await dialog.getByRole('button',{name:'إغلاق',exact:true}).evaluate(el=>new Promise(ok=>{if(!el.disabled)return ok();const o=new MutationObserver(()=>{if(!el.disabled){o.disconnect();ok()}});o.observe(el,{attributes:true})}))}
+   if(id==='a'){await click('معاينة صفحة البداية');await dialog.locator('canvas[aria-label="صفحة الملف 13"]').waitFor({timeout:45000});await dialog.getByRole('button',{name:'المكتبة',exact:true}).evaluate(el=>new Promise(ok=>{if(!el.disabled)return ok();const o=new MutationObserver(()=>{if(!el.disabled){o.disconnect();ok()}});o.observe(el,{attributes:true})}))}
    await click('حفظ الخطة');
    await dialog.getByRole('heading',{name:'خطتي القرائية'}).waitFor();
   }
@@ -41,8 +41,8 @@ async function run(){
   async function onPage(n){await dialog.locator('canvas[aria-label="صفحة الملف '+n+'"]').waitFor({timeout:45000});await next.waitFor({state:'visible'});await next.evaluate(el=>new Promise(ok=>{if(!el.disabled)return ok();const o=new MutationObserver(()=>{if(!el.disabled){o.disconnect();ok()}});o.observe(el,{attributes:true})}))}
   await onPage(13);await click('حفظ فائدة');await dialog.getByLabel('نص الفائدة').fill('اختبار الفائدة');await click('حفظ الفائدة');
   await next.click();await onPage(14);
-  await click('خروج وحفظ التقدم');await click('إغلاق');await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.ready==='yes',null,{timeout:45000});
-  await open();await click('ابدأ / استأنف زاد اليوم');await onPage(14);
+  await click('خروج وحفظ التقدم');await click('المكتبة');await page.locator('#libraryCards .zadi-smart-book').waitFor({state:'visible'});await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.ready==='yes',null,{timeout:45000});
+  await open(true);await onPage(14);
   for(const n of [14,9,10,30,31]){await onPage(n);await next.click()}
   await dialog.getByText('✓ أتممت زادك اليومي',{exact:true}).waitFor({timeout:45000});
   const s=await state();assert.deepEqual(s.books.map(b=>b.next),[15,11,32]);assert.equal(s.notes[0].text,'اختبار الفائدة');

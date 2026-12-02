@@ -50,3 +50,13 @@ test('reject invalid ranges and prototype pollution keys; drop unavailable PDF r
  const filtered=validateZadiBackup(fixture(),new Set());
  assert.equal(filtered.books.length,0);assert.equal(filtered.notes.length,0);assert.equal(Object.keys(filtered.sessions).length,0);
 });
+
+test('Zadi is a virtual book in the library with a dedicated page, not a modal',()=>{
+ assert.match(app,/if\(smartCard\)frag\.append\(smartCard\)/);
+ assert.match(source,/node\("main",undefined,"zadi-page"\)/);
+ assert.match(source,/dialog\.id="dailyZadiPage"/);
+ assert.doesNotMatch(source,/dialog\.showModal\(/);
+ assert.match(source,/openBook\.onclick=\(\)=>open\(true\)/);
+ assert.match(source,/footer\.replaceChildren\(controls\);footer\.hidden=false/);
+ assert.match(source,/document\.documentElement\.classList\.remove\("zadi-page-open"\)/);
+});
