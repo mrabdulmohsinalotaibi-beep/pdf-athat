@@ -24,6 +24,9 @@ async function run(){
   const click=async name=>dialog.getByRole('button',{name,exact:true}).click({timeout:45000});
   const open=async(direct=false)=>{await page.locator('#libraryCards .zadi-smart-book').waitFor({state:'visible'});await page.locator(direct?'#dailyZadiLaunch':'#dailyZadiManage').click();await dialog.waitFor({state:'visible'});assert.equal(await dialog.evaluate(el=>el.tagName),'MAIN');assert.equal(await page.locator('#app').isVisible(),false);const fits=await dialog.evaluate(el=>({width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,w:innerWidth,h:innerHeight}));assert(Math.abs(fits.width-fits.w)<=2&&Math.abs(fits.height-fits.h)<=2,'Zadi page must occupy the viewport')};
   await open();
+  await dialog.getByLabel('اسم الزاد',{exact:true}).fill('زاد المعرفة');await click('حفظ الاسم');await dialog.getByText('تم حفظ اسم الزاد',{exact:true}).waitFor();
+  await click('المكتبة');await page.locator('#libraryCards .zadi-smart-book .library-book-name').getByText('زاد المعرفة',{exact:true}).waitFor();
+  await open();await click('تعديل الكتب والحصص');
   for(const [id,start] of [['a',13],['b',9],['c',30]]){
    await click('＋ اختيار كتاب من مكتبتي');const select=dialog.locator('select');await select.waitFor();
    await dialog.getByLabel('صفحة البداية',{exact:true}).waitFor({timeout:45000});
@@ -45,7 +48,8 @@ async function run(){
   await open(true);await onPage(14);
   for(const n of [14,9,10,30,31]){await onPage(n);await next.click()}
   await dialog.getByText('✓ أتممت زادك اليومي',{exact:true}).waitFor({timeout:45000});
-  const s=await state();assert.deepEqual(s.books.map(b=>b.next),[15,11,32]);assert.equal(s.notes[0].text,'اختبار الفائدة');
+  await dialog.getByRole('heading',{name:'أحسنت! أتممت ورد اليوم',exact:true}).waitFor();await click('الحمد لله · متابعة');
+  const s=await state();assert.equal(s.name,'زاد المعرفة');assert.equal(Object.values(s.sessions)[0].celebrated,true);assert.deepEqual(s.books.map(b=>b.next),[15,11,32]);assert.equal(s.notes[0].text,'اختبار الفائدة');
   const current=Object.values(s.sessions)[0];assert.equal(current.items.reduce((n,x)=>n+x.read,0),6);
   page.on('dialog',d=>d.accept());
   await click('تصدير زاد اليوم PDF');
