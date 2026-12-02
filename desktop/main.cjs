@@ -8,7 +8,7 @@ if(process.env.ATHAT_TEST_USER_DATA){fs.mkdirSync(process.env.ATHAT_TEST_USER_DA
 
 function sanitizedFileName(name,kind){
  const extension=kind==='backup'?'.athatbackup':'.pdf';
- const safe=String(name||'PDF-ATHAT').replace(/[\\\\/:*?"<>|\\x00-\\x1f]/g,'_').slice(0,180);
+ const safe=String(name||'PDF-ATHAT').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,180);
  return safe.toLowerCase().endsWith(extension)?safe:safe+extension;
 }
 ipcMain.handle('athat:save-file',async(event,args)=>{
