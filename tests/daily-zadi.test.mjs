@@ -23,7 +23,7 @@ test('Zadi module parses and keeps original document storage separate',()=>{
 });
 
 const helpers=app.slice(app.indexOf('// Zadi backup helpers:'),app.indexOf('// Zadi: account-scoped'));
-const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress}')();
+const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName}')();
 const fixture=()=>({books:[{id:'old',name:'كتاب',start:13,end:40,next:15,quota:2,paused:false}],days:[1,2],time:'08:30',sessions:{'2026-12-02':{items:[{id:'old',from:13,to:14,read:2}]}},notes:[{id:'old',page:13,text:'فائدة',date:'2026-12-02'}]});
 test('backup restores independent start, progress, notes and session references',()=>{
  const incoming=validateZadiBackup(fixture(),new Set(['old']));
@@ -52,11 +52,11 @@ test('reject invalid ranges and prototype pollution keys; drop unavailable PDF r
 });
 
 test('Zadi is a virtual book in the library with a dedicated page, not a modal',()=>{
- assert.match(app,/if\(smartCard\)frag\.append\(smartCard\)/);
+ assert.match(app,/for\(const smartCard of smartCards\)frag\.append\(smartCard\)/);
  assert.match(source,/node\("main",undefined,"zadi-page"\)/);
  assert.match(source,/dialog\.id="dailyZadiPage"/);
  assert.doesNotMatch(source,/dialog\.showModal\(/);
- assert.match(source,/openBook\.onclick=\(\)=>open\(true\)/);
+ assert.match(source,/openBook\.onclick=\(\)=>open\(true,false,s\.id\)/);
  assert.match(source,/footer\.replaceChildren\(controls\);footer\.hidden=false/);
  assert.match(source,/document\.documentElement\.classList\.remove\("zadi-page-open"\)/);
 });
@@ -77,7 +77,7 @@ test('encouragement is meaningful only on completed nonempty reading sessions',(
  assert.equal(zadiCompleted({items:[{from:13,to:14,read:2}]}),true);
  assert.notEqual(zadiEncouragement('2026-12-02'),zadiEncouragement('2026-12-03'));
  assert.match(app,/if\(zadiCompleted\(session\)&&!session\.celebrated\)/);
- assert.match(source,/manage\.onclick=\(\)=>open\(false,true\)/);
+ assert.match(source,/manage\.onclick=\(\)=>open\(false,true,s\.id\)/);
 });
 
 test('navigation spans all book ranges in both directions',()=>{
@@ -103,6 +103,32 @@ test('library home offers Zadi setup and direct reading shortcuts',()=>{
  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
  assert.match(html,/id="libraryQuickZadi"[^>]*>＋ إضافة ورد/);
  assert.match(html,/id="libraryQuickZadiRead"[^>]*>▤ قراءة زاد اليوم/);
- assert.match(source,/quickAdd\.onclick=async\(\)=>\{await open\(false,true\)\}/);
- assert.match(source,/quickRead\.onclick=\(\)=>open\(true\)/);
+ assert.match(source,/quickAdd\.onclick=\(\)=>open\(false,false,null,true\)/);
+ assert.match(source,/quickRead\.onclick=\(\)=>open\(false\)/);
+});
+
+test('legacy plan is preserved exactly and the next plan is independent',()=>{
+ const old=fixture();old.name='الورد اليومي';const collection=zadiCollection(old);
+ assert.equal(collection.plans[0].name,old.name);assert.deepEqual(collection.plans[0].books,old.books);assert.deepEqual(collection.plans[0].sessions,old.sessions);assert.deepEqual(collection.plans[0].notes,old.notes);
+ const second=zadiNewPlan(collection,{color:'#465B4A'},null,'second');
+ assert.equal(second.name,'الورد الثاني');assert.equal(second.books.length,0);
+ second.books.push({...old.books[0],next:13});second.sessions['2026-12-02']={items:[{id:'old',from:13,to:14,read:0}]};
+ zadiAdvanceProgress(second,'2026-12-02','old',13);
+ assert.equal(collection.plans[0].books[0].next,15);assert.equal(second.books[0].next,14);
+ const copy=zadiNewPlan(collection,{},collection.plans[0],'copy');
+ assert.equal(copy.name,'الورد الثالث');assert.equal(copy.books[0].next,13);assert.deepEqual(copy.sessions,{});assert.deepEqual(copy.notes,[]);
+ collection.plans.splice(1,1);assert.equal(zadiNewPlan(collection,{},null,'fourth').name,'الورد الرابع');
+});
+test('multi-plan backup preserves separate history and remaps books independently',()=>{
+ const col=zadiCollection(fixture());const p=zadiNewPlan(col,{name:'ثقافة',color:'#394F64'},col.plans[0],'second');p.archived=true;
+ const validated=validateZadiCollection(col,new Set(['old']));
+ const restored=mergeZadiCollection(null,validated,new Map([['old','new']]));
+ assert.equal(restored.plans.length,2);assert.equal(restored.plans[0].books[0].next,15);assert.equal(restored.plans[1].books[0].next,13);assert.equal(restored.plans[1].archived,true);assert.equal(restored.plans[1].color,'#394F64');
+ assert.equal(restored.plans[0].notes[0].id,'new');assert.equal(restored.plans[1].books[0].id,'new');assert.deepEqual(restored.plans[1].sessions,{});
+});
+test('paused and archived plans do not schedule new reading, and ordinal numbering is stable',()=>{
+ const col=zadiCollection(fixture()),p=col.plans[0];
+ p.paused=true;assert.deepEqual(zadiTodayItems(p,'2026-12-03',2),[]);
+ p.paused=false;p.archived=true;assert.deepEqual(zadiTodayItems(p,'2026-12-03',2),[]);
+ assert.equal(zadiDefaultName(11),'الورد رقم 11');assert.equal(zadiDefaultName(2),'الورد الثاني');
 });
