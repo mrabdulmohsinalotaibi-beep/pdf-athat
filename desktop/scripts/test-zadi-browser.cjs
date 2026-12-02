@@ -21,20 +21,32 @@ async function exercise(browserType,device,label,base){
    const doc=await PDFDocument.create();for(let n=1;n<=count;n++)doc.addPage([350,500]).drawText(id+' / '+n,{x:20,y:450,size:16});
    originals.push({id,name:id+'.pdf',bytes:Array.from(await doc.save()),count});
   }
-  await page.evaluate(async originals=>{
-   const db=await new Promise((ok,no)=>{const r=indexedDB.open('pdf-athat-v1');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-   await new Promise((ok,no)=>{const tx=db.transaction('documents','readwrite');tx.oncomplete=ok;tx.onerror=()=>no(tx.error);for(const d of originals)tx.objectStore('documents').add({id:d.id,name:d.name,file:new File([new Uint8Array(d.bytes)],d.name,{type:'application/pdf'}),totalPages:d.count,updated:Date.now(),uploadedAt:Date.now(),lastPage:1})});db.close();
-  },originals);
+  // Import through the public file picker, rather than serializing a synthetic IndexedDB transaction across WebKit's bridge.
+  for(const d of originals){
+   await page.locator('#file').setInputFiles({name:d.name,mimeType:'application/pdf',buffer:Buffer.from(d.bytes)});
+   await page.waitForFunction(name=>document.querySelector('#readerFileName')?.textContent===name&&!document.querySelector('#viewer')?.hidden,d.name);
+   await page.waitForFunction(count=>document.querySelector('#readerPageInfo')?.textContent?.includes(' / '+count),d.count);
+   await page.locator('#readerBack').click();await page.locator('#libraryPage').waitFor({state:'visible'});
+  }
+  const importedIds=await page.evaluate(async()=>{
+   const db=await new Promise((ok,no)=>{const r=indexedDB.open('pdf-athat-v1');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(new Error(String(r.error)))});
+   try{return await new Promise((ok,no)=>{const r=db.transaction('documents','readonly').objectStore('documents').getAll();r.onsuccess=()=>ok(r.result.map(d=>[d.name,d.id]));r.onerror=()=>no(new Error(String(r.error)))})}finally{db.close()}
+  });
+  const idFor=Object.fromEntries(importedIds.map(([name,id])=>[name.replace(/\.pdf$/,''),id]));
+  assert.equal(Object.keys(idFor).length,3);
   await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.ready==='yes',null,{timeout:45000});
   const dialog=page.locator('#dailyZadiPage');
   const click=async name=>dialog.getByRole('button',{name,exact:true}).click({timeout:45000});
   const open=async(direct=false)=>{await page.locator('#libraryCards .zadi-smart-book').waitFor({state:'visible'});await page.locator(direct?'#dailyZadiLaunch':'#dailyZadiManage').click();await dialog.waitFor({state:'visible'});assert.equal(await dialog.evaluate(el=>el.tagName),'MAIN');assert.equal(await page.locator('#app').isVisible(),false);const fits=await dialog.evaluate(el=>({width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,w:innerWidth,h:innerHeight}));assert(Math.abs(fits.width-fits.w)<=2&&Math.abs(fits.height-fits.h)<=2,'Zadi page must occupy the viewport')};
   await open();
+  await dialog.getByLabel('اسم الزاد',{exact:true}).fill('زاد المعرفة');await click('حفظ الاسم');await dialog.getByText('تم حفظ اسم الزاد',{exact:true}).waitFor();
+  await click('المكتبة');await page.locator('#libraryCards .zadi-smart-book .library-book-name').filter({hasText:'زاد المعرفة'}).waitFor();
+  await open();await click('تعديل الكتب والحصص');
   const fits=await dialog.evaluate(el=>({width:el.getBoundingClientRect().width,viewport:innerWidth}));assert(fits.width<=fits.viewport+1,'Zadi page exceeds mobile viewport');
   for(const [id,start] of [['a',13],['b',9],['c',30]]){
    await click('＋ اختيار كتاب من مكتبتي');const select=dialog.locator('select');await select.waitFor();
    await dialog.getByLabel('صفحة البداية',{exact:true}).waitFor({timeout:45000});
-   if(await select.inputValue()!==id){await select.selectOption(id);await dialog.getByLabel('صفحة البداية',{exact:true}).waitFor({timeout:45000})}
+   if(await select.inputValue()!==idFor[id]){await select.selectOption(idFor[id]);await dialog.getByLabel('صفحة البداية',{exact:true}).waitFor({timeout:45000})}
    await dialog.getByLabel('صفحة البداية',{exact:true}).fill(String(start));
    await dialog.getByLabel('الصفحات يوميًا',{exact:true}).fill('2');
    if(id==='a'){await click('معاينة صفحة البداية');await dialog.locator('canvas[aria-label="صفحة الملف 13"]').waitFor({timeout:45000});await dialog.getByRole('button',{name:'المكتبة',exact:true}).evaluate(el=>new Promise(ok=>{if(!el.disabled)return ok();const o=new MutationObserver(()=>{if(!el.disabled){o.disconnect();ok()}});o.observe(el,{attributes:true})}))}
@@ -42,7 +54,7 @@ async function exercise(browserType,device,label,base){
    await dialog.getByRole('heading',{name:'خطتي القرائية'}).waitFor();
   }
   const state=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('pdf-athat-zadi-v1:pdf-athat-v1')));
-  assert.deepEqual((await state()).books.map(b=>[b.id,b.start,b.next,b.quota]),[['a',13,13,2],['b',9,9,2],['c',30,30,2]]);
+  assert.deepEqual((await state()).books.map(b=>[b.id,b.start,b.next,b.quota]),[[idFor.a,13,13,2],[idFor.b,9,9,2],[idFor.c,30,30,2]]);
   await click('ابدأ / استأنف زاد اليوم');
   const next=dialog.getByRole('button',{name:'تمت قراءة الصفحة · التالي',exact:true});
   async function onPage(n){await dialog.locator('canvas[aria-label="صفحة الملف '+n+'"]').waitFor({timeout:45000});await next.waitFor({state:'visible'});await next.evaluate(el=>new Promise(ok=>{if(!el.disabled)return ok();const o=new MutationObserver(()=>{if(!el.disabled){o.disconnect();ok()}});o.observe(el,{attributes:true})}))}
@@ -52,7 +64,8 @@ async function exercise(browserType,device,label,base){
   await open(true);await onPage(14);
   for(const n of [14,9,10,30,31]){await onPage(n);await next.click()}
   await dialog.getByText('✓ أتممت زادك اليومي',{exact:true}).waitFor({timeout:45000});
-  const s=await state();assert.deepEqual(s.books.map(b=>b.next),[15,11,32]);assert.equal(s.notes[0].text,'اختبار الفائدة');
+  await dialog.getByRole('heading',{name:'أحسنت! أتممت ورد اليوم',exact:true}).waitFor();await click('الحمد لله · متابعة');
+  const s=await state();assert.equal(s.name,'زاد المعرفة');assert.equal(Object.values(s.sessions)[0].celebrated,true);assert.deepEqual(s.books.map(b=>b.next),[15,11,32]);assert.equal(s.notes[0].text,'اختبار الفائدة');
   const current=Object.values(s.sessions)[0];assert.equal(current.items.reduce((n,x)=>n+x.read,0),6);
   page.on('dialog',d=>d.accept());
   const downloadPromise=page.waitForEvent('download',{timeout:45000});
