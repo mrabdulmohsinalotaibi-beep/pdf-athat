@@ -17,13 +17,13 @@ test('last page never exceeds chosen end',()=>{
 test('Zadi module parses and keeps original document storage separate',()=>{
  assert.doesNotThrow(()=>Function(source));
  assert.match(source,/pdf-athat-zadi-v1:"\+db\.name/);
- assert.match(source,/x\.read\+\+;b\.next=Math\.max\(b\.next,n\+1\)/);
+ assert.match(app,/x\.read\+\+;b\.next=Math\.max\(b\.next,n\+1\)/);
  assert.match(source,/await out\.copyPages\(source/);
  assert.match(source,/localStorage\.setItem\(key,JSON\.stringify\(next\)\)/);
 });
 
 const helpers=app.slice(app.indexOf('// Zadi backup helpers:'),app.indexOf('// Zadi: account-scoped'));
-const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement}')();
+const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress}')();
 const fixture=()=>({books:[{id:'old',name:'كتاب',start:13,end:40,next:15,quota:2,paused:false}],days:[1,2],time:'08:30',sessions:{'2026-12-02':{items:[{id:'old',from:13,to:14,read:2}]}},notes:[{id:'old',page:13,text:'فائدة',date:'2026-12-02'}]});
 test('backup restores independent start, progress, notes and session references',()=>{
  const incoming=validateZadiBackup(fixture(),new Set(['old']));
@@ -76,6 +76,25 @@ test('encouragement is meaningful only on completed nonempty reading sessions',(
  assert.equal(zadiCompleted({items:[{from:13,to:14,read:1}]}),false);
  assert.equal(zadiCompleted({items:[{from:13,to:14,read:2}]}),true);
  assert.notEqual(zadiEncouragement('2026-12-02'),zadiEncouragement('2026-12-03'));
- assert.match(source,/if\(zadiCompleted\(session\)&&!session\.celebrated\)/);
+ assert.match(app,/if\(zadiCompleted\(session\)&&!session\.celebrated\)/);
  assert.match(source,/manage\.onclick=\(\)=>open\(false,true\)/);
+});
+
+test('navigation spans all book ranges in both directions',()=>{
+ const session={items:[{id:'a',from:13,to:14,read:2},{id:'b',from:9,to:10,read:1},{id:'c',from:30,to:31,read:0}]};
+ assert.deepEqual(Array.from({length:6},(_,i)=>zadiPageAt(session,i).page),[13,14,9,10,30,31]);
+ assert.equal(zadiResumeIndex(session),3);
+ assert.equal(zadiPageAt(session,-1),null);assert.equal(zadiPageAt(session,6),null);
+ assert.equal(zadiPageAt(session,2).item.id,'b');
+});
+test('rereading cannot inflate statistics, skip pages or change tomorrow start',()=>{
+ const s=fixture(),day='2026-12-02';s.sessions[day].items[0].read=0;s.books[0].next=13;
+ assert.throws(()=>zadiAdvanceProgress(s,day,'old',14));
+ assert.equal(zadiAdvanceProgress(s,day,'old',13),false);
+ assert.equal(zadiAdvanceProgress(s,day,'old',13),false);
+ assert.equal(s.books[0].next,14);
+ assert.equal(zadiAdvanceProgress(s,day,'old',14),true);
+ const completed=JSON.stringify(s);
+ for(let i=0;i<3;i++){assert.equal(zadiResumeIndex(s.sessions[day]),0);assert.equal(zadiAdvanceProgress(s,day,'old',13),false);assert.equal(zadiAdvanceProgress(s,day,'old',14),false)}
+ assert.equal(JSON.stringify(s),completed);assert.equal(s.books[0].next,15);
 });
