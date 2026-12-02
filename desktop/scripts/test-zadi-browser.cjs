@@ -67,6 +67,17 @@ async function exercise(browserType,device,label,base){
   await dialog.getByRole('heading',{name:'أحسنت! أتممت ورد اليوم',exact:true}).waitFor();await click('الحمد لله · متابعة');
   const s=await state();assert.equal(s.name,'زاد المعرفة');assert.equal(Object.values(s.sessions)[0].celebrated,true);assert.deepEqual(s.books.map(b=>b.next),[15,11,32]);assert.equal(s.notes[0].text,'اختبار الفائدة');
   const current=Object.values(s.sessions)[0];assert.equal(current.items.reduce((n,x)=>n+x.read,0),6);
+  // Reopen completed Zadi directly; review backward and forward across books.
+  await click('المكتبة');await open(true);
+  const displayed=async n=>{await dialog.locator('canvas[aria-label="صفحة الملف '+n+'"]').waitFor({timeout:45000});await dialog.locator('.zadi-reader-controls .primary-btn').waitFor({state:'visible'})};
+  await displayed(13);assert.equal(await dialog.getByRole('button',{name:'السابق',exact:true}).isDisabled(),true);
+  await click('التالي');await displayed(14);await click('التالي');await displayed(9);
+  await click('السابق');await displayed(14);await click('السابق');await displayed(13);
+  for(const n of [13,14,9,10,30]){await displayed(n);await click('التالي')}
+  await displayed(31);await click('إنهاء المراجعة');
+  await dialog.getByText('✓ أتممت زادك اليومي',{exact:true}).waitFor();
+  assert.deepEqual(await state(),s,'Review must not alter saved progress or repeat celebration');
+  await click('إعادة قراءة ورد اليوم');await displayed(13);await click('خروج وحفظ التقدم');
   page.on('dialog',d=>d.accept());
   const downloadPromise=page.waitForEvent('download',{timeout:45000});
   await click('تصدير زاد اليوم PDF');
