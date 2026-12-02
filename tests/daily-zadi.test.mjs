@@ -21,3 +21,32 @@ test('Zadi module parses and keeps original document storage separate',()=>{
  assert.match(source,/await out\.copyPages\(source/);
  assert.match(source,/localStorage\.setItem\(key,JSON\.stringify\(next\)\)/);
 });
+
+const helpers=app.slice(app.indexOf('// Zadi backup helpers:'),app.indexOf('// Zadi: account-scoped'));
+const {validateZadiBackup,mergeZadiBackup}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup}')();
+const fixture=()=>({books:[{id:'old',name:'كتاب',start:13,end:40,next:15,quota:2,paused:false}],days:[1,2],time:'08:30',sessions:{'2026-12-02':{items:[{id:'old',from:13,to:14,read:2}]}},notes:[{id:'old',page:13,text:'فائدة',date:'2026-12-02'}]});
+test('backup restores independent start, progress, notes and session references',()=>{
+ const incoming=validateZadiBackup(fixture(),new Set(['old']));
+ const restored=mergeZadiBackup(null,incoming,new Map([['old','new']]));
+ assert.equal(restored.books[0].id,'new');
+ assert.equal(restored.books[0].start,13);
+ assert.equal(restored.books[0].next,15);
+ assert.equal(restored.notes[0].id,'new');
+ assert.deepEqual(restored.sessions['2026-12-02'].items,[{id:'new',from:13,to:14,read:2}]);
+ assert.equal(restored.time,'08:30');
+});
+test('restore preserves existing plan and remaps restored IDs',()=>{
+ const current=fixture(),incoming=validateZadiBackup(fixture(),new Set(['old']));
+ const result=mergeZadiBackup(current,incoming,new Map([['old','copy']]));
+ assert.deepEqual(result.books.map(x=>x.id),['old','copy']);
+ assert.deepEqual(result.sessions['2026-12-02'].items.map(x=>x.id),['old','copy']);
+ assert.equal(current.books.length,1);
+});
+test('reject invalid ranges and prototype pollution keys; drop unavailable PDF references',()=>{
+ const invalid=fixture();invalid.sessions['2026-12-02'].items[0].read=3;
+ assert.throws(()=>validateZadiBackup(invalid,new Set(['old'])));
+ const unsafe=fixture();unsafe.sessions=JSON.parse('{"__proto__":{"items":[]}}');
+ assert.throws(()=>validateZadiBackup(unsafe,new Set(['old'])));
+ const filtered=validateZadiBackup(fixture(),new Set());
+ assert.equal(filtered.books.length,0);assert.equal(filtered.notes.length,0);assert.equal(Object.keys(filtered.sessions).length,0);
+});
