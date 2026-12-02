@@ -1293,7 +1293,8 @@ function validateZadiCollection(raw,allowedIds){
 function mergeZadiCollection(existing,incoming,remap){
  const next=existing?JSON.parse(JSON.stringify(existing)):zadiCollection(null);
  const ids=new Set(next.plans.map(p=>p.id));
- for(const p of incoming.plans){let id=p.id;while(ids.has(id))id=crypto.randomUUID();ids.add(id);const number=next.nextNumber++;next.plans.push({...mergeZadiBackup(null,p,remap),id,number,color:zadiColor(p.color),paused:p.paused===true,archived:p.archived===true})}
+ for(const p of incoming.plans){let id=p.id;while(ids.has(id))id=crypto.randomUUID();ids.add(id);const number=existing?next.nextNumber++:p.number;next.plans.push({...mergeZadiBackup(null,p,remap),id,number,color:zadiColor(p.color),paused:p.paused===true,archived:p.archived===true})}
+ if(!existing)next.nextNumber=Math.max(incoming.nextNumber,...next.plans.map(p=>p.number+1),1);
  return next;
 }
 
@@ -1386,25 +1387,25 @@ function initDailyZadi(){
  select.onchange=()=>setup().catch(e=>{fields.replaceChildren(node("p",e.message||"تعذر قراءة الملف"))});await setup();
  }
  async function readNext(celebrate=false){state=readState();const session=currentSession();if(!session?.items.length||zadiCompleted(session)){await home(celebrate);return}await readAt(zadiResumeIndex(session))}
- async function readAt(index,day=today()){
+ async function readAt(index,day=today(),forceReview=false){
   state=readState();const session=state.sessions[day],cursor=zadiPageAt(session,index);
   if(!cursor){await home();return}
   const {item,page:n}=cursor,d=docs.get(item.id);if(!d)throw Error("استعد الكتاب المفقود من المكتبة أو احذفه من الخطة");
-  const total=session.items.reduce((sum,x)=>sum+x.to-x.from+1,0),historical=day!==today(),review=historical||state.paused||state.archived||zadiCompleted(session),alreadyRead=review||n<item.from+item.read;
+  const total=session.items.reduce((sum,x)=>sum+x.to-x.from+1,0),historical=day!==today(),review=forceReview||historical||state.paused||state.archived||zadiCompleted(session),alreadyRead=review||n<item.from+item.read;
   reset("read");heading.textContent=historical?"مراجعة ورد "+day:review?"إعادة قراءة زاد اليوم":"قراءة زاد اليوم";
   const holder=node("div"),controls=node("div",undefined,"zadi-reader-controls");
-  const previous=btn("السابق",async()=>{if(!historical&&today()!==day){await home();return}await readAt(index-1,day)});
+  const previous=btn("السابق",async()=>{if(!historical&&today()!==day){await home();return}await readAt(index-1,day,forceReview)});
   const mark=btn(alreadyRead?(index+1===total?"إنهاء المراجعة":"التالي"):"تمت قراءة الصفحة · التالي",async()=>{
    if(!historical&&today()!==day){await home();throw Error("بدأ يوم جديد؛ افتح ورد اليوم لاستكمال القراءة")}
    let celebrate=false;const latest=readState(),current=zadiPageAt(latest.sessions[day],index);
    if(!current||current.item.id!==item.id||current.page!==n)throw Error("تغيرت خطة القراءة، أعد فتح الورد");
    if(!review&&n>=current.item.from+current.item.read)change(s=>{celebrate=zadiAdvanceProgress(s,day,item.id,n)});
-   if(index+1<total)await readAt(index+1,day);else if(historical)await historyView();else await home(celebrate);
+   if(index+1<total)await readAt(index+1,day,forceReview);else if(historical||forceReview)await historyView();else await home(celebrate);
   },true);
   previous.disabled=true;mark.disabled=true;
   controls.append(node("p","صفحة الورد "+(index+1)+" من "+total+" · صفحة الكتاب "+n+(alreadyRead?" · مراجعة":"")),row(previous,mark,btn("حفظ فائدة",()=>addNote(item.id,n)),btn("خروج وحفظ التقدم",home)));
   const pageCard=card(title(d.name),holder);pageCard.classList.add("zadi-reading-page");body.append(pageCard);footer.replaceChildren(controls);footer.hidden=false;
-  try{await paintPage(d,n,holder);previous.disabled=index===0;mark.disabled=false}catch(error){holder.replaceChildren(node("p","تعذر عرض الصفحة. لم يُسجّل تقدم القراءة."),btn("إعادة محاولة العرض",()=>readAt(index,day),true));throw error}
+  try{await paintPage(d,n,holder);previous.disabled=index===0;mark.disabled=false}catch(error){holder.replaceChildren(node("p","تعذر عرض الصفحة. لم يُسجّل تقدم القراءة."),btn("إعادة محاولة العرض",()=>readAt(index,day,forceReview),true));throw error}
  }
  async function addNote(id,pageNo){const existing=body.querySelector(".zadi-note-editor");if(existing){existing.querySelector("textarea").focus();return}const input=node("textarea");input.rows=4;input.maxLength=12000;input.placeholder="اكتب الفائدة أو الاقتباس";input.setAttribute("aria-label","نص الفائدة");const editor=card(title("فائدة من صفحة "+pageNo),input,row(btn("حفظ الفائدة",()=>{const text=input.value.trim();if(!text)throw Error("اكتب الفائدة أولًا");change(s=>s.notes.push({id,page:pageNo,text,date:today()}));editor.remove();notice="حُفظت الفائدة على جهازك";showNotice()},true),btn("إلغاء",()=>editor.remove())));editor.classList.add("zadi-note-editor");body.append(editor);input.focus();editor.scrollIntoView({block:"nearest"})}
 
@@ -1443,7 +1444,7 @@ function initDailyZadi(){
   state=readState();reset("history");heading.textContent="سجل "+zadiName(state.name);
   const entries=Object.entries(state.sessions).sort(([a],[b])=>b.localeCompare(a));
   if(!entries.length)body.append(card(node("p","لا توجد أوراد محفوظة بعد.")));
-  for(const [day,session] of entries){const total=session.items.reduce((n,x)=>n+x.to-x.from+1,0),done=session.items.reduce((n,x)=>n+x.read,0);body.append(card(title(day),node("p",done+"/"+total+" صفحات · "+(zadiCompleted(session)?"مكتمل":"غير مكتمل")),btn("مراجعة صفحات الورد",()=>readAt(0,day),true)))}
+  for(const [day,session] of entries){const total=session.items.reduce((n,x)=>n+x.to-x.from+1,0),done=session.items.reduce((n,x)=>n+x.read,0);body.append(card(title(day),node("p",done+"/"+total+" صفحات · "+(zadiCompleted(session)?"مكتمل":"غير مكتمل")),btn("مراجعة صفحات الورد",()=>readAt(0,day,true),true)))}
  }
 
  async function properties(){
@@ -1465,7 +1466,7 @@ function initDailyZadi(){
  async function open(direct=false,manage=false,id=null,create=false){if(busy||!dialog.hidden)return;try{dialog.hidden=false;document.documentElement.classList.add("zadi-page-open");await refreshDocs();if(create)await createView();else if(id)await selectPlan(id,direct,manage);else await center();heading.tabIndex=-1;heading.focus({preventScroll:true})}catch(e){notice=e.message||"تعذر فتح زادي";showNotice();if(dialog.hidden)tell(notice)}}
  const quickAdd=$("libraryQuickZadi"),quickRead=$("libraryQuickZadiRead");
  if(quickAdd){quickAdd.disabled=false;quickAdd.onclick=()=>open(false,false,null,true)}
- if(quickRead){quickRead.disabled=false;quickRead.onclick=()=>open(false)}
+ if(quickRead){quickRead.textContent="▤ أورادي اليوم";quickRead.disabled=false;quickRead.onclick=()=>open(false)}
  welcomeLaunch.onclick=()=>open(false);
  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!dialog.hidden&&!busy){e.preventDefault();void closePage()}});
  void renderLibrary();
