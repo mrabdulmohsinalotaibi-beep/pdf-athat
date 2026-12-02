@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const assert=require('node:assert/strict');
-const {createHash}=require('node:crypto');
+const {createHash,pbkdf2Sync,createDecipheriv}=require('node:crypto');
 const {PDFDocument}=require('pdf-lib');
 const {_electron:electron}=require('playwright');
 
@@ -106,7 +106,13 @@ async function run(){
   assert.equal((await PDFDocument.load(fs.readFileSync(annotatedPath))).getPageCount(),2);
 
   await page.locator('#libraryToggle').click();
-  await page.locator('#backupExport').click();
+  await page.locator('#backupExport').evaluate(el=>el.click());
+  const password='ATHAT-test-password-2026';
+  const passwordDialog=page.locator('.backup-password-dialog');
+  await passwordDialog.waitFor({state:'visible'});
+  await passwordDialog.locator('input[type=password]').nth(0).fill(password);
+  await passwordDialog.locator('input[type=password]').nth(1).fill(password);
+  await passwordDialog.locator('button[type=submit]').click();
   let backupPath;
   for(let i=0;i<100;i++){
    const name=fs.readdirSync(saveDir).find(name=>name.endsWith('.athatbackup'));
@@ -114,13 +120,22 @@ async function run(){
    await delay(100)
   }
   assert(backupPath,'Native backup save did not produce a backup file');
-  const backup=JSON.parse(fs.readFileSync(backupPath,'utf8'));
+  const envelope=JSON.parse(fs.readFileSync(backupPath,'utf8'));
+  assert.equal(envelope.format,'PDF.ATHAT.encrypted-backup');
+  const key=pbkdf2Sync(password,Buffer.from(envelope.salt,'base64'),envelope.iterations,32,'sha256');
+  const bytes=Buffer.from(envelope.ciphertext,'base64');
+  const cipher=createDecipheriv('aes-256-gcm',key,Buffer.from(envelope.iv,'base64'));
+  cipher.setAuthTag(bytes.subarray(-16));
+  const backup=JSON.parse(Buffer.concat([cipher.update(bytes.subarray(0,-16)),cipher.final()]).toString('utf8'));
   assert.equal(backup.documents.length,1);
-  assert.equal(backup.version,2,'New backups must require integrity fingerprints');
+  assert.equal(backup.version,3,'New backups must require integrity fingerprints');
   assert.equal(backup.strokes.length,2);
   assert.equal(backup.documents[0].file.sha256,hash(original));
   page.on('dialog',dialog=>dialog.accept());
   await page.locator('#backupImport').setInputFiles(backupPath);
+  await passwordDialog.waitFor({state:'visible'});
+  await passwordDialog.locator('input[type=password]').fill(password);
+  await passwordDialog.locator('button[type=submit]').click();
   await expectCount(page,'documents',2);
   await expectCount(page,'strokes',4);
   const damaged={...backup,documents:backup.documents.map(d=>({...d,file:{...d.file,sha256:'0'.repeat(64)}}))};
