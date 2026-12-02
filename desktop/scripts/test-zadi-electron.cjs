@@ -23,7 +23,7 @@ async function run(){
   const dialog=page.locator('#dailyZadiPage');
   const click=async name=>dialog.getByRole('button',{name,exact:true}).click({timeout:45000});
   const open=async(direct=false)=>{await page.locator('#libraryCards .zadi-smart-book').waitFor({state:'visible'});await page.locator(direct?'#dailyZadiLaunch':'#dailyZadiManage').click();await dialog.waitFor({state:'visible'});assert.equal(await dialog.evaluate(el=>el.tagName),'MAIN');assert.equal(await page.locator('#app').isVisible(),false);const fits=await dialog.evaluate(el=>({width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,w:innerWidth,h:innerHeight}));assert(Math.abs(fits.width-fits.w)<=2&&Math.abs(fits.height-fits.h)<=2,'Zadi page must occupy the viewport')};
-  await open();
+  await page.locator('#libraryQuickZadi').click();await dialog.waitFor({state:'visible'});
   await dialog.getByLabel('اسم الزاد',{exact:true}).fill('زاد المعرفة');await click('حفظ الاسم');await dialog.getByText('تم حفظ اسم الزاد',{exact:true}).waitFor();
   await click('المكتبة');await page.locator('#libraryCards .zadi-smart-book .library-book-name').filter({hasText:'زاد المعرفة'}).waitFor();
   await open();await click('تعديل الكتب والحصص');
@@ -52,7 +52,7 @@ async function run(){
   const s=await state();assert.equal(s.name,'زاد المعرفة');assert.equal(Object.values(s.sessions)[0].celebrated,true);assert.deepEqual(s.books.map(b=>b.next),[15,11,32]);assert.equal(s.notes[0].text,'اختبار الفائدة');
   const current=Object.values(s.sessions)[0];assert.equal(current.items.reduce((n,x)=>n+x.read,0),6);
   // Reopen completed Zadi directly; review backward and forward across books.
-  await click('المكتبة');await open(true);
+  await click('المكتبة');await page.locator('#libraryQuickZadiRead').click();
   const displayed=async n=>{await dialog.locator('canvas[aria-label="صفحة الملف '+n+'"]').waitFor({timeout:45000});await dialog.locator('.zadi-reader-controls .primary-btn').waitFor({state:'visible'})};
   await displayed(13);assert.equal(await dialog.getByRole('button',{name:'السابق',exact:true}).isDisabled(),true);
   await click('التالي');await displayed(14);await click('التالي');await displayed(9);

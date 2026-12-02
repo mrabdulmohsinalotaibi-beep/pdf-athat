@@ -1374,7 +1374,7 @@ function initDailyZadi(){
   state=readState();await refreshDocs();reset("properties");heading.textContent="خصائص "+zadiName(state.name);
   const name=node("input");name.type="text";name.maxLength=80;name.value=zadiName(state.name);
   body.append(card(title("اسم كتاب الزاد"),field("اسم الزاد",name),btn("حفظ الاسم",async()=>{if(!name.value.trim())throw Error("اكتب اسم الزاد");change(s=>{s.name=zadiName(name.value)});heading.textContent="خصائص "+state.name;await renderLibrary();notice="تم حفظ اسم الزاد";showNotice()},true)));
-  const menu=card(title("إدارة خطة القراءة"),node("p","عدّل كتبك وحصصك دون تغيير الملفات الأصلية."),row(btn("تعديل الكتب والحصص",home,true),btn("＋ إضافة كتاب",()=>editBook(null))),row(btn("أيام القراءة والتذكير",settings),btn("الفوائد والاقتباسات",notesView)),row(btn("عرض ورد اليوم",home),btn("تصدير ورد اليوم PDF",exportToday)));
+  const menu=card(title("إدارة خطة القراءة"),node("p",state.books.length?"عدّل كتبك وحصصك دون تغيير الملفات الأصلية.":"ابدأ بإضافة كتاب وحدد صفحة البداية والنهاية وعدد الصفحات يوميًا."),row(btn("تعديل الكتب والحصص",home,true),btn("＋ إضافة كتاب",()=>editBook(null))),row(btn("أيام القراءة والتذكير",settings),btn("الفوائد والاقتباسات",notesView)),row(btn("عرض ورد اليوم",home),btn("تصدير ورد اليوم PDF",exportToday)));
   body.append(menu);
   const list=card(title("الكتب في الزاد · "+state.books.length));
   if(!state.books.length)list.append(node("p","لا توجد كتب في خطتك بعد."));
@@ -1387,6 +1387,9 @@ function initDailyZadi(){
  async function exportToday(){const items=currentSession()?.items||planned();if(!items.length)return;if(!confirm("سيُصدّر ورد اليوم من الصفحات الأصلية دون الشروح. تأكد من أن حقوق استخدام الكتب تسمح بذلك."))return;busy=true;close.disabled=true;back.disabled=true;try{const out=await PDFDocument.create();for(const item of items){const d=docs.get(item.id);if(!d)throw Error("كتاب غير متاح: "+bookName(item.id));const source=await PDFDocument.load(await d.file.arrayBuffer());if(item.from<1||item.to>source.getPageCount())throw Error("نطاق صفحات غير صالح");const copied=await out.copyPages(source,Array.from({length:item.to-item.from+1},(_,i)=>item.from-1+i));for(const p of copied)out.addPage(p)}const saved=await saveBlob(new Blob([await out.save()],{type:"application/pdf"}),"Zadi-"+today()+".pdf");notice=saved?"تم تصدير زاد اليوم":"أُلغي الحفظ";showNotice()}finally{busy=false;close.disabled=false;back.disabled=false}}
  async function closePage(){if(busy||dialog.hidden)return;await releaseReader();dialog.hidden=true;document.documentElement.classList.remove("zadi-page-open");showLibrary();await renderLibrary();($("dailyZadiLaunch")||$("libraryToggle"))?.focus()}
  async function open(direct=false,manage=false){if(busy||!dialog.hidden)return;try{state=readState();dialog.hidden=false;document.documentElement.classList.add("zadi-page-open");await refreshDocs();if(manage){await properties()}else await home();if(direct&&(currentSession()?.items||(availableToday()?planned():[])).length){ensureSession();if(zadiCompleted(currentSession()))await readAt(0);else await readNext()}heading.tabIndex=-1;heading.focus({preventScroll:true})}catch(e){notice=e.message||"تعذر فتح زادي";showNotice();if(dialog.hidden)tell(notice)}}
+ const quickAdd=$("libraryQuickZadi"),quickRead=$("libraryQuickZadiRead");
+ if(quickAdd){quickAdd.disabled=false;quickAdd.onclick=async()=>{await open(false,true)}}
+ if(quickRead){quickRead.disabled=false;quickRead.onclick=()=>open(true)}
  welcomeLaunch.onclick=()=>open(false);
  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!dialog.hidden&&!busy){e.preventDefault();void closePage()}});
  void renderLibrary();
