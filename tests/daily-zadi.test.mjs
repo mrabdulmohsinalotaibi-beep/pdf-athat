@@ -98,3 +98,11 @@ test('rereading cannot inflate statistics, skip pages or change tomorrow start',
  for(let i=0;i<3;i++){assert.equal(zadiResumeIndex(s.sessions[day]),0);assert.equal(zadiAdvanceProgress(s,day,'old',13),false);assert.equal(zadiAdvanceProgress(s,day,'old',14),false)}
  assert.equal(JSON.stringify(s),completed);assert.equal(s.books[0].next,15);
 });
+
+test('library home offers Zadi setup and direct reading shortcuts',()=>{
+ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+ assert.match(html,/id="libraryQuickZadi"[^>]*>＋ إضافة ورد/);
+ assert.match(html,/id="libraryQuickZadiRead"[^>]*>▤ قراءة زاد اليوم/);
+ assert.match(source,/quickAdd\.onclick=async\(\)=>\{await open\(false,true\)\}/);
+ assert.match(source,/quickRead\.onclick=\(\)=>open\(true\)/);
+});
