@@ -23,7 +23,7 @@ test('Zadi module parses and keeps original document storage separate',()=>{
 });
 
 const helpers=app.slice(app.indexOf('// Zadi backup helpers:'),app.indexOf('// Zadi: account-scoped'));
-const {validateZadiBackup,mergeZadiBackup}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup}')();
+const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement}')();
 const fixture=()=>({books:[{id:'old',name:'كتاب',start:13,end:40,next:15,quota:2,paused:false}],days:[1,2],time:'08:30',sessions:{'2026-12-02':{items:[{id:'old',from:13,to:14,read:2}]}},notes:[{id:'old',page:13,text:'فائدة',date:'2026-12-02'}]});
 test('backup restores independent start, progress, notes and session references',()=>{
  const incoming=validateZadiBackup(fixture(),new Set(['old']));
@@ -59,4 +59,23 @@ test('Zadi is a virtual book in the library with a dedicated page, not a modal',
  assert.match(source,/openBook\.onclick=\(\)=>open\(true\)/);
  assert.match(source,/footer\.replaceChildren\(controls\);footer\.hidden=false/);
  assert.match(source,/document\.documentElement\.classList\.remove\("zadi-page-open"\)/);
+});
+
+test('custom Zadi title is validated and preserved in encrypted backup restoration',()=>{
+ const input=fixture();input.name='  زاد المعرفة  ';input.sessions['2026-12-02'].celebrated=true;
+ const validated=validateZadiBackup(input,new Set(['old']));
+ assert.equal(validated.name,'زاد المعرفة');
+ assert.equal(zadiName('  '),'زادي اليومي');
+ assert.equal(zadiName('x'.repeat(100)).length,80);
+ const restored=mergeZadiBackup(null,validated,new Map([['old','new']]));
+ assert.equal(restored.name,'زاد المعرفة');assert.equal(restored.sessions['2026-12-02'].celebrated,true);
+ assert.equal(mergeZadiBackup({...fixture(),name:'اسمي الحالي'},validated,new Map([['old','copy']])).name,'اسمي الحالي');
+});
+test('encouragement is meaningful only on completed nonempty reading sessions',()=>{
+ assert.equal(zadiCompleted({items:[]}),false);
+ assert.equal(zadiCompleted({items:[{from:13,to:14,read:1}]}),false);
+ assert.equal(zadiCompleted({items:[{from:13,to:14,read:2}]}),true);
+ assert.notEqual(zadiEncouragement('2026-12-02'),zadiEncouragement('2026-12-03'));
+ assert.match(source,/if\(zadiCompleted\(session\)&&!session\.celebrated\)/);
+ assert.match(source,/manage\.onclick=\(\)=>open\(false,true\)/);
 });
