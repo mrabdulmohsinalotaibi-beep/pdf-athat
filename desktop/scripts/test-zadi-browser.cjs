@@ -25,6 +25,7 @@ async function exercise(browserType,device,label,base){
   for(const d of originals){
    await page.locator('#file').setInputFiles({name:d.name,mimeType:'application/pdf',buffer:Buffer.from(d.bytes)});
    await page.waitForFunction(name=>document.querySelector('#readerFileName')?.textContent===name&&!document.querySelector('#viewer')?.hidden,d.name);
+   await page.waitForFunction(count=>document.querySelector('#readerPageInfo')?.textContent?.includes(' / '+count),d.count);
    await page.locator('#readerBack').click();await page.locator('#libraryPage').waitFor({state:'visible'});
   }
   const importedIds=await page.evaluate(async()=>{
@@ -39,7 +40,7 @@ async function exercise(browserType,device,label,base){
   const open=async(direct=false)=>{await page.locator('#libraryCards .zadi-smart-book').waitFor({state:'visible'});await page.locator(direct?'#dailyZadiLaunch':'#dailyZadiManage').click();await dialog.waitFor({state:'visible'});assert.equal(await dialog.evaluate(el=>el.tagName),'MAIN');assert.equal(await page.locator('#app').isVisible(),false);const fits=await dialog.evaluate(el=>({width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,w:innerWidth,h:innerHeight}));assert(Math.abs(fits.width-fits.w)<=2&&Math.abs(fits.height-fits.h)<=2,'Zadi page must occupy the viewport')};
   await open();
   await dialog.getByLabel('اسم الزاد',{exact:true}).fill('زاد المعرفة');await click('حفظ الاسم');await dialog.getByText('تم حفظ اسم الزاد',{exact:true}).waitFor();
-  await click('المكتبة');await page.locator('#libraryCards .zadi-smart-book .library-book-name').getByText('زاد المعرفة',{exact:true}).waitFor();
+  await click('المكتبة');await page.locator('#libraryCards .zadi-smart-book .library-book-name').filter({hasText:'زاد المعرفة'}).waitFor();
   await open();await click('تعديل الكتب والحصص');
   const fits=await dialog.evaluate(el=>({width:el.getBoundingClientRect().width,viewport:innerWidth}));assert(fits.width<=fits.viewport+1,'Zadi page exceeds mobile viewport');
   for(const [id,start] of [['a',13],['b',9],['c',30]]){
