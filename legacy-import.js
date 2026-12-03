@@ -10,18 +10,30 @@ const openDB=name=>new Promise((resolve,reject)=>{
  }};
  request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
 });
+
+// Keep the old Blob format readable; WebKit can store PDF bytes without Blob backing files.
+function localPdfDocument(record){
+ if(record?.file instanceof ArrayBuffer)return {...record,file:new Blob([record.file],{type:"application/pdf"})};
+ return record;
+}
+const localPdfByteStorage=()=>/AppleWebKit/i.test(navigator.userAgent)&&!/Chrome\/|Chromium\/|Edg\/|OPR\//i.test(navigator.userAgent);
+async function localPdfStorageRecord(record,force=false){
+ if(record?.file instanceof Blob&&(force||localPdfByteStorage()))return {...record,file:await record.file.arrayBuffer()};
+ return record;
+}
+
 const getAll=(db,store)=>new Promise((resolve,reject)=>{
  const req=db.transaction(store,'readonly').objectStore(store).getAll();
- req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+ req.onsuccess=()=>resolve(store==='documents'?req.result.map(localPdfDocument):req.result);req.onerror=()=>reject(req.error);
 });
 const get=(db,store,id)=>new Promise((resolve,reject)=>{
  const req=db.transaction(store,'readonly').objectStore(store).get(id);
- req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+ req.onsuccess=()=>resolve(store==='documents'?localPdfDocument(req.result):req.result);req.onerror=()=>reject(req.error);
 });
-const put=(db,store,record)=>new Promise((resolve,reject)=>{
+const put=async(db,store,record)=>{if(store==='documents')record=await localPdfStorageRecord(record);return new Promise((resolve,reject)=>{
  const tx=db.transaction(store,'readwrite');tx.objectStore(store).add(record);
  tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('فشل حفظ أحد العناصر'));
-});
+})};
 const hex=buf=>Array.from(new Uint8Array(buf),v=>v.toString(16).padStart(2,'0')).join('');
 const hash=async data=>hex(await crypto.subtle.digest('SHA-256',data));
 const collisionId=async(db,store,oldId,name)=>{const h=await hash(new TextEncoder().encode(db+'|'+store+'|'+oldId+'|'+name));return h.slice(0,8)+'-'+h.slice(8,12)+'-4'+h.slice(13,16)+'-8'+h.slice(17,20)+'-'+h.slice(20,32)};
