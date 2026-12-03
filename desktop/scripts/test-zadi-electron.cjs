@@ -30,7 +30,7 @@ async function run(){
   await click('المكتبة');await page.locator('#libraryCards .zadi-smart-book .library-book-name').filter({hasText:'زاد المعرفة'}).waitFor();
   await open();await click('تعديل الكتب والحصص');
   for(const [id,start] of [['a',13],['b',9],['c',30]]){
-   await click('＋ اختيار كتاب من مكتبتي');const select=dialog.locator('select');await select.waitFor();
+   await click('＋ اختيار كتاب من مكتبتي');const select=dialog.getByLabel('الكتاب',{exact:true});await select.waitFor();
    await dialog.getByLabel('صفحة البداية',{exact:true}).waitFor({timeout:45000});
    if(await select.inputValue()!==id){await select.selectOption(id);await dialog.getByLabel('صفحة البداية',{exact:true}).waitFor({timeout:45000})}
    await dialog.getByLabel('صفحة البداية',{exact:true}).fill(String(start));
