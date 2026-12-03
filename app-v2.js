@@ -1281,19 +1281,52 @@ function zadiCollection(raw){
 function zadiNewPlan(collection,options={},source=null,id=crypto.randomUUID()){
  if(collection.plans.length>=1000)throw Error("بلغت الحد الأقصى للأوراد");
  const n=collection.nextNumber++;
- const plan={id,number:n,name:zadiName(options.name||zadiDefaultName(n)),color:zadiColor(options.color),paused:false,archived:false,time:options.time||"",days:source?[...source.days]:[0,1,2,3,4,5,6],books:source?source.books.map(b=>({...b,next:b.start,paused:false})):[],sessions:{},notes:[]};
+ const plan={id,number:n,name:zadiName(options.name||zadiDefaultName(n)),color:zadiColor(options.color),paused:false,archived:false,time:options.time||"",days:source?[...source.days]:[0,1,2,3,4,5,6],books:source?source.books.map(b=>({...b,next:b.start,paused:false})):[],duration:zadiDuration(options.duration??(source?.duration?{...source.duration,start:null}:null)),sessions:{},notes:[]};
  collection.plans.push(plan);return plan;
 }
+
+function zadiDateNumber(day){
+ if(typeof day!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(day))return NaN;
+ const ms=Date.parse(day+"T00:00:00Z");
+ return Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===day?ms/86400000:NaN;
+}
+function zadiDateAdd(day,count){return new Date((zadiDateNumber(day)+count)*86400000).toISOString().slice(0,10)}
+function zadiDuration(value){
+ if(value?.mode!=="fixed")return {mode:"open"};
+ if(!Number.isSafeInteger(value.days)||value.days<1||value.days>3650)throw Error("مدة الورد يجب أن تكون بين يوم و3650 يومًا");
+ if(value.start!=null&&!Number.isFinite(zadiDateNumber(value.start)))throw Error("تاريخ بدء مدة الورد غير صالح");
+ return {mode:"fixed",days:value.days,start:value.start??null};
+}
+function zadiRemainingDays(plan,day){
+ const duration=zadiDuration(plan.duration);if(duration.mode!=="fixed")return null;
+ if(!duration.start)return duration.days;
+ const first=zadiDateNumber(duration.start),now=zadiDateNumber(day),elapsed=Math.max(0,now-first);
+ const days=[...new Set(plan.days)],weeks=Math.floor(elapsed/7);let used=weeks*days.length;
+ for(let i=0;i<elapsed%7;i++)if(days.includes(new Date((first+i)*86400000).getUTCDay()))used++;
+ return Math.max(0,duration.days-used);
+}
+function zadiQuota(plan,book,day){
+ const remaining=Math.max(0,book.end-book.next+1);if(!remaining)return 0;
+ const days=zadiRemainingDays(plan,day);
+ return Math.min(remaining,days===null?book.quota:Math.ceil(remaining/Math.max(1,days)));
+}
+function zadiScheduledRange(plan,b,day){return {id:b.id,from:b.next,to:Math.min(b.end,b.next+zadiQuota(plan,b,day)-1),read:0}}
+function zadiDurationLabel(plan,day){
+ const d=zadiDuration(plan.duration);if(d.mode==="open")return "مدة مفتوحة · الحصص يدوية";
+ const remaining=zadiRemainingDays(plan,day);
+ return d.days+" يوم قراءة · "+(plan.books.length&&plan.books.every(b=>b.next>b.end)?"اكتملت الكتب":!d.start?"تبدأ المدة عند بدء القراءة":remaining===0?"انتهت المدة؛ مدّدها أو أكمل المتبقي":remaining+" يوم قراءة متبقٍ");
+}
+
 function zadiTodayItems(plan,day,weekday){
- return plan.sessions[day]?.items||((plan.paused||plan.archived||!plan.days.includes(weekday))?[]:plan.books.filter(b=>!b.paused&&b.next<=b.end).map(b=>({id:b.id,from:b.next,to:Math.min(b.end,b.next+b.quota-1),read:0})));
+ return plan.sessions[day]?.items||((plan.paused||plan.archived||!plan.days.includes(weekday))?[]:plan.books.filter(b=>!b.paused&&b.next<=b.end).map(b=>zadiScheduledRange(plan,b,day)));
 }
 function validateZadiCollection(raw,allowedIds){
- const collection=zadiCollection(raw);return {version:2,nextNumber:collection.nextNumber,plans:collection.plans.map(p=>({...validateZadiBackup(p,allowedIds),id:p.id,number:Number.isSafeInteger(p.number)&&p.number>0?p.number:1,color:zadiColor(p.color),paused:p.paused===true,archived:p.archived===true}))};
+ const collection=zadiCollection(raw);return {version:2,nextNumber:collection.nextNumber,plans:collection.plans.map(p=>({...validateZadiBackup(p,allowedIds),id:p.id,number:Number.isSafeInteger(p.number)&&p.number>0?p.number:1,color:zadiColor(p.color),duration:zadiDuration(p.duration),paused:p.paused===true,archived:p.archived===true}))};
 }
 function mergeZadiCollection(existing,incoming,remap){
  const next=existing?JSON.parse(JSON.stringify(existing)):zadiCollection(null);
  const ids=new Set(next.plans.map(p=>p.id));
- for(const p of incoming.plans){let id=p.id;while(ids.has(id))id=crypto.randomUUID();ids.add(id);const number=existing?next.nextNumber++:p.number;next.plans.push({...mergeZadiBackup(null,p,remap),id,number,color:zadiColor(p.color),paused:p.paused===true,archived:p.archived===true})}
+ for(const p of incoming.plans){let id=p.id;while(ids.has(id))id=crypto.randomUUID();ids.add(id);const number=existing?next.nextNumber++:p.number;next.plans.push({...mergeZadiBackup(null,p,remap),id,number,color:zadiColor(p.color),duration:zadiDuration(p.duration),paused:p.paused===true,archived:p.archived===true})}
  if(!existing)next.nextNumber=Math.max(incoming.nextNumber,...next.plans.map(p=>p.number+1),1);
  return next;
 }
@@ -1316,9 +1349,9 @@ function initDailyZadi(){
  const readState=()=>{const s=readCollection().plans.find(p=>p.id===activeId);if(!s)throw Error("اختر وردًا أولًا");return s};
  function change(fn){state=updateCollection(collection=>{const next=collection.plans.find(p=>p.id===activeId);if(!next)throw Error("الورد غير موجود");fn(next);return next})}
  const range=(b)=>({id:b.id,from:b.next,to:Math.min(b.end,b.next+b.quota-1),read:0});
- const planned=()=>state.paused||state.archived?[]:state.books.filter(b=>!b.paused&&b.next<=b.end).map(range);
+ const planned=()=>zadiTodayItems(state,today(),new Date().getDay());
  const availableToday=()=>!state.paused&&!state.archived&&state.days.includes(new Date().getDay());
- function ensureSession(){if(currentSession())return;if(!availableToday())throw Error("اليوم راحة حسب إعداداتك");change(s=>{s.sessions[today()]={items:s.books.filter(b=>!b.paused&&b.next<=b.end).map(range)}})}
+ function ensureSession(){if(currentSession())return;if(!availableToday())throw Error("اليوم راحة حسب إعداداتك");change(s=>{const items=zadiTodayItems(s,today(),new Date().getDay());if(!items.length)return;const duration=zadiDuration(s.duration);if(duration.mode==="fixed"&&!duration.start)s.duration={...duration,start:today()};s.sessions[today()]={items}})}
  const node=(tag,txt,cls)=>{const e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e};
  const btn=(txt,fn,primary=false)=>{const e=node("button",txt,primary?"primary-btn":"subtle-btn");e.type="button";e.onclick=async()=>{if(busy)return;try{await fn()}catch(err){notice=err.message||"تعذر تنفيذ الإجراء";showNotice();}};return e};
  const field=(txt,control)=>{const label=node("label");label.append(node("span",txt),control);return label};
@@ -1370,10 +1403,10 @@ function initDailyZadi(){
  if(total&&(!state.paused&&!state.archived||done===total))summary.append(btn(done===total?"إعادة قراءة ورد اليوم":"القراءة من بداية الورد",async()=>{ensureSession();await readAt(0)},done===total));
  if(total)summary.append(btn("تصدير زاد اليوم PDF",exportToday));
  if(total&&done===total)summary.append(node("strong","✓ أتممت زادك اليومي"));
- summary.append(row(btn("جميع الأوراد",center),btn("سجل الأوراد السابقة",historyView)));body.append(summary);if(celebrate&&total&&done===total){const celebration=card(node("div","✓","zadi-celebration-icon"),title("أحسنت! أتممت ورد اليوم"),node("p",zadiEncouragement(today())),node("small","قرأت "+done+" صفحات من "+items.length+" كتب"),btn("الحمد لله · متابعة",()=>{celebration.remove()},true));celebration.classList.add("zadi-celebration");celebration.setAttribute("role","status");body.prepend(celebration)}
+ summary.append(row(btn("جميع الأوراد",center),btn("سجل الأوراد السابقة",historyView)));summary.append(node("p",zadiDurationLabel(state,today())));body.append(summary);if(celebrate&&total&&done===total){const celebration=card(node("div","✓","zadi-celebration-icon"),title("أحسنت! أتممت ورد اليوم"),node("p",zadiEncouragement(today())),node("small","قرأت "+done+" صفحات من "+items.length+" كتب"),btn("الحمد لله · متابعة",()=>{celebration.remove()},true));celebration.classList.add("zadi-celebration");celebration.setAttribute("role","status");body.prepend(celebration)}
  const books=card(title("خطتي القرائية"));
  if(!state.books.length)books.append(node("p","أضف كتبًا من مكتبتك وحدد بداية كل كتاب ونهايته وحصته اليومية."));
- for(let i=0;i<state.books.length;i++){const b=state.books[i];const d=docs.get(b.id);const info=card(title(bookName(b.id)),node("p",!d?"الكتاب غير موجود في المكتبة":b.next>b.end?"✓ مكتمل":b.paused?"متوقف مؤقتًا":"التالي: "+b.next+" · الحصة: "+b.quota+" · النهاية: "+b.end),row(btn("تعديل",()=>editBook(b.id)),btn(b.paused?"استئناف":"إيقاف",async()=>{if(currentSession()?.items.some(x=>x.id===b.id&&x.read<x.to-x.from+1))throw Error("أكمل حصة هذا الكتاب اليوم قبل تغيير حالته");change(s=>{const v=s.books.find(x=>x.id===b.id);v.paused=!v.paused});await home()}),btn("↑",async()=>{move(i,-1);await home()}),btn("↓",async()=>{move(i,1);await home()}),btn("إزالة من الخطة",async()=>{if(!confirm("إزالة الكتاب من الخطة فقط؟ يبقى ملفه في المكتبة."))return;change(s=>{s.books=s.books.filter(x=>x.id!==b.id);if(s.sessions[today()])s.sessions[today()].items=s.sessions[today()].items.flatMap(x=>x.id!==b.id?[x]:x.read>0?[{...x,to:x.from+x.read-1}]:[])});await home()})));books.append(info)}
+ for(let i=0;i<state.books.length;i++){const b=state.books[i];const d=docs.get(b.id);const info=card(title(bookName(b.id)),node("p",!d?"الكتاب غير موجود في المكتبة":b.next>b.end?"✓ مكتمل":b.paused?"متوقف مؤقتًا":"التالي: "+b.next+" · الحصة: "+(items.find(x=>x.id===b.id)?items.find(x=>x.id===b.id).to-items.find(x=>x.id===b.id).from+1:zadiQuota(state,b,today()))+" · النهاية: "+b.end),row(btn("تعديل",()=>editBook(b.id)),btn(b.paused?"استئناف":"إيقاف",async()=>{if(currentSession()?.items.some(x=>x.id===b.id&&x.read<x.to-x.from+1))throw Error("أكمل حصة هذا الكتاب اليوم قبل تغيير حالته");change(s=>{const v=s.books.find(x=>x.id===b.id);v.paused=!v.paused});await home()}),btn("↑",async()=>{move(i,-1);await home()}),btn("↓",async()=>{move(i,1);await home()}),btn("إزالة من الخطة",async()=>{if(!confirm("إزالة الكتاب من الخطة فقط؟ يبقى ملفه في المكتبة."))return;change(s=>{s.books=s.books.filter(x=>x.id!==b.id);if(s.sessions[today()])s.sessions[today()].items=s.sessions[today()].items.flatMap(x=>x.id!==b.id?[x]:x.read>0?[{...x,to:x.from+x.read-1}]:[])});await home()})));books.append(info)}
  books.append(btn("＋ اختيار كتاب من مكتبتي",()=>editBook(null),true));body.append(books);
  const all=Object.values(state.sessions),pages=all.reduce((n,s)=>n+s.items.reduce((a,x)=>a+x.read,0),0),finished=state.books.filter(b=>b.next>b.end).length,days=all.filter(s=>s.items.length&&s.items.every(x=>x.read===x.to-x.from+1)).length;
  body.append(card(title("إحصاءاتي"),node("p",pages+" صفحة مقروءة · "+days+" أيام مكتملة · "+finished+" كتب مكتملة"),row(btn("خصائص الزاد",properties),btn("الفوائد والاقتباسات",notesView),btn("إعدادات الأيام والتذكير",settings))));
@@ -1383,7 +1416,7 @@ function initDailyZadi(){
  const select=node("select");for(const d of docs.values()){if(!id&&state.books.some(b=>b.id===d.id))continue;if(id&&d.id!==id)continue;const o=node("option",d.name);o.value=d.id;select.append(o)}
  if(!select.options.length){body.append(card(node("p","لا توجد كتب متاحة للإضافة. أضف PDF إلى مكتبتك أولًا، أو استعد الملف من المحذوفات."),btn("العودة إلى المكتبة",async()=>{await closePage();$("file").click()})));return}
  const fields=node("div",undefined,"zadi-card");body.append(card(field("الكتاب",select),fields));
- async function setup(){busy=true;close.disabled=true;back.disabled=true;select.disabled=true;fields.replaceChildren(node("p","جارٍ التحقق من عدد الصفحات…"));try{const d=docs.get(select.value);const doc=await loadPdf(d),max=doc.numPages;await releaseReader();const start=number(old?Math.min(max+1,old.next):1,old?max+1:max),end=number(Math.min(max,old?.end||max),max),quota=number(Math.min(max,old?.quota||2),max);fields.replaceChildren(node("p","عدد صفحات الملف: "+max+" · الترقيم هنا حسب ترتيب صفحات PDF (الغلاف محسوب)."),...(old&&old.next>old.end?[node("p","هذا الكتاب مكتمل. تغيير الحصة لا يعيد القراءة؛ لتبدأ مجددًا اختر صفحة الاستئناف بنفسك.")]:[]),row(field(old?"صفحة الاستئناف":"صفحة البداية",start),field("صفحة النهاية",end),field("الصفحات يوميًا",quota)));const preview=node("div");fields.append(btn("معاينة صفحة البداية",async()=>{const n=integer(start,max);await paintPage(d,n,preview)}),preview,btn("حفظ الخطة",async()=>{const a=integer(start,old?max+1:max),z=integer(end,max),q=integer(quota,max);if(z<a&&!(old&&a===old.next&&a===z+1))throw Error("صفحة النهاية يجب ألا تسبق البداية");const oldItem=currentSession()?.items.find(x=>x.id===d.id);if(oldItem&&oldItem.read<oldItem.to-oldItem.from+1&&a!==oldItem.from+oldItem.read)throw Error("لتعديل حصة اليوم، اترك صفحة الاستئناف عند أول صفحة غير مقروءة أو أكمل الحصة أولًا");change(s=>{const b=s.books.find(x=>x.id===d.id);if(b){b.start=Math.min(b.start,a);b.next=a;b.end=z;b.quota=q;b.paused=false;const current=s.sessions[today()]?.items.find(x=>x.id===b.id);if(current&&current.read<current.to-current.from+1){if(q<=current.read){current.to=current.from+current.read-1}else current.to=Math.min(z,a+q-current.read-1)}}else {const fresh={id:d.id,name:d.name,start:a,next:a,end:z,quota:q,paused:false};s.books.push(fresh);const session=s.sessions[today()];if(session&&!session.items.some(x=>x.id===d.id))session.items.push(range(fresh))}});await home()},true));}finally{busy=false;close.disabled=false;back.disabled=false;select.disabled=!!id;await releaseReader()}}
+ async function setup(){busy=true;close.disabled=true;back.disabled=true;select.disabled=true;fields.replaceChildren(node("p","جارٍ التحقق من عدد الصفحات…"));try{const d=docs.get(select.value);const doc=await loadPdf(d),max=doc.numPages;await releaseReader();const start=number(old?Math.min(max+1,old.next):1,old?max+1:max),end=number(Math.min(max,old?.end||max),max),quota=number(Math.min(max,old?.quota||2),max);fields.replaceChildren(node("p","عدد صفحات الملف: "+max+" · الترقيم هنا حسب ترتيب صفحات PDF (الغلاف محسوب)."),...(old&&old.next>old.end?[node("p","هذا الكتاب مكتمل. تغيير الحصة لا يعيد القراءة؛ لتبدأ مجددًا اختر صفحة الاستئناف بنفسك.")]:[]),row(field(old?"صفحة الاستئناف":"صفحة البداية",start),field("صفحة النهاية",end),field("الصفحات يوميًا",quota)));const fixed=zadiDuration(state.duration).mode==="fixed";const auto=node("p");if(fixed){quota.readOnly=true;const calc=()=>{const remaining=Math.max(0,Number(end.value)-Number(start.value)+1);const q=Math.ceil(remaining/Math.max(1,zadiRemainingDays(state,today())));quota.value=String(Math.max(1,Math.min(max,q||1)));auto.textContent="الحصة المحسوبة تلقائيًا: "+q+" صفحة من "+remaining+" صفحة متبقية. يُحفظ ورد اليوم إذا بدأته.";};start.oninput=calc;end.oninput=calc;calc();fields.append(auto)}const preview=node("div");fields.append(btn("معاينة صفحة البداية",async()=>{const n=integer(start,max);await paintPage(d,n,preview)}),preview,btn("حفظ الخطة",async()=>{const a=integer(start,old?max+1:max),z=integer(end,max),q=integer(quota,max);if(z<a&&!(old&&a===old.next&&a===z+1))throw Error("صفحة النهاية يجب ألا تسبق البداية");const oldItem=currentSession()?.items.find(x=>x.id===d.id);if(oldItem&&oldItem.read<oldItem.to-oldItem.from+1&&a!==oldItem.from+oldItem.read)throw Error("لتعديل حصة اليوم، اترك صفحة الاستئناف عند أول صفحة غير مقروءة أو أكمل الحصة أولًا");change(s=>{const b=s.books.find(x=>x.id===d.id);if(b){b.start=Math.min(b.start,a);b.next=a;b.end=z;if(!fixed)b.quota=q;b.paused=false;const current=s.sessions[today()]?.items.find(x=>x.id===b.id);if(current&&current.read<current.to-current.from+1){if(fixed){current.to=Math.min(current.to,z)}else if(q<=current.read){current.to=current.from+current.read-1}else current.to=Math.min(z,a+q-current.read-1)}}else {const fresh={id:d.id,name:d.name,start:a,next:a,end:z,quota:q,paused:false};s.books.push(fresh);const session=s.sessions[today()];if(session&&!session.items.some(x=>x.id===d.id))session.items.push(zadiScheduledRange(s,fresh,today()))}});await home()},true));}finally{busy=false;close.disabled=false;back.disabled=false;select.disabled=!!id;await releaseReader()}}
  select.onchange=()=>setup().catch(e=>{fields.replaceChildren(node("p",e.message||"تعذر قراءة الملف"))});await setup();
  }
  async function readNext(celebrate=false){state=readState();const session=currentSession();if(!session?.items.length||zadiCompleted(session)){await home(celebrate);return}await readAt(zadiResumeIndex(session))}
@@ -1422,7 +1455,7 @@ function initDailyZadi(){
    for(const p of group){
     const items=zadiTodayItems(p,today(),new Date().getDay()),t=items.reduce((n,x)=>n+x.to-x.from+1,0),d=items.reduce((n,x)=>n+x.read,0);
     const cover=node("div",zadiName(p.name),"zadi-center-cover");cover.style.background=zadiColor(p.color);
-    list.append(card(row(cover,title(zadiName(p.name))),node("p",p.books.length+" كتب · "+(p.paused?"متوقف مؤقتًا":archived?"مؤرشف":d+"/"+t+" صفحات اليوم")+(p.time?" · "+p.time:"")),row(btn("فتح الورد",()=>selectPlan(p.id,true),true),btn("الخصائص",()=>selectPlan(p.id,false,true)),btn("نسخ الورد",()=>createView(p)))));
+    list.append(card(row(cover,title(zadiName(p.name))),node("p",p.books.length+" كتب · "+(p.paused?"متوقف مؤقتًا":archived?"مؤرشف":d+"/"+t+" صفحات اليوم")+(p.time?" · "+p.time:"")),node("p",zadiDurationLabel(p,today())),row(btn("فتح الورد",()=>selectPlan(p.id,true),true),btn("الخصائص",()=>selectPlan(p.id,false,true)),btn("نسخ الورد",()=>createView(p)))));
    }body.append(list)
   }
  }
@@ -1433,12 +1466,21 @@ function initDailyZadi(){
  function colorField(value){
   const select=node("select");const labels=["عنابي","أخضر","أزرق","فحمي","بني"];ZADI_COLORS.forEach((v,i)=>{const o=node("option",labels[i]);o.value=v;select.append(o)});select.value=zadiColor(value);return select
  }
+
+ function durationFields(value){
+  const duration=zadiDuration(value),mode=node("select"),days=number(duration.mode==="fixed"?duration.days:30,3650);
+  for(const [v,label] of [["open","مدة مفتوحة · تحديد الصفحات يدويًا"],["fixed","مدة محددة · حساب الصفحات تلقائيًا"]]){const option=node("option",label);option.value=v;mode.append(option)}
+  mode.value=duration.mode;const daysField=field("عدد أيام القراءة",days);const help=node("p");
+  function sync(){daysField.hidden=mode.value!=="fixed";help.textContent=mode.value==="fixed"?"تُوزّع الصفحات المتبقية على أيام القراءة المختارة فقط، وتُستثنى أيام الراحة. إذا فات يوم يعاد حساب الحصة دون تخطي الصفحات.":"حدد عدد الصفحات اليومية لكل كتاب دون تاريخ انتهاء محدد."}
+  mode.onchange=sync;sync();return {element:card(field("نوع مدة الورد",mode),daysField,help),read:()=>mode.value==="fixed"?zadiDuration({mode:"fixed",days:integer(days,3650),start:null}):{mode:"open"}};
+ }
+
  async function createView(source=null){
   activeId=null;reset("create");heading.textContent="إنشاء ورد جديد";const collection=readCollection();
   const name=node("input");name.type="text";name.maxLength=80;name.value=zadiDefaultName(collection.nextNumber);
   const color=colorField(source?.color||ZADI_COLORS[(collection.nextNumber-1)%ZADI_COLORS.length]),time=node("input");time.type="time";time.value=source?.time||"";
-  const cover=node("div",name.value,"zadi-center-cover");cover.style.background=color.value;name.oninput=()=>{cover.textContent=name.value||"ورد جديد"};color.onchange=()=>{cover.style.background=color.value};
-  body.append(card(title(source?"نسخ إعدادات "+zadiName(source.name):"ورد مستقل جديد"),cover,field("اسم الورد",name),field("لون الغلاف",color),field("وقت القراءة",time),node("p",source?"تُنسخ الكتب وصفحات البداية والحصص فقط؛ يبدأ التقدم والفوائد وسجل القراءة من الصفر.":"بعد الإنشاء اختر الكتب وصفحات البداية والنهاية والحصة اليومية لكل كتاب."),row(btn("إنشاء الورد الجديد",async()=>{if(!name.value.trim())throw Error("اكتب اسم الورد");const plan=updateCollection(col=>zadiNewPlan(col,{name:name.value,color:color.value,time:time.value},source));activeId=plan.id;state=plan;await renderLibrary();await home()},true),btn("إلغاء",center))));
+  const durationForm=durationFields(source?.duration);const cover=node("div",name.value,"zadi-center-cover");cover.style.background=color.value;name.oninput=()=>{cover.textContent=name.value||"ورد جديد"};color.onchange=()=>{cover.style.background=color.value};
+  body.append(card(title(source?"نسخ إعدادات "+zadiName(source.name):"ورد مستقل جديد"),cover,field("اسم الورد",name),field("لون الغلاف",color),field("وقت القراءة",time),durationForm.element,node("p",source?"تُنسخ الكتب وصفحات البداية والحصص فقط؛ يبدأ التقدم والفوائد وسجل القراءة من الصفر.":"بعد الإنشاء اختر الكتب وصفحات البداية والنهاية والحصة اليومية لكل كتاب."),row(btn("إنشاء الورد الجديد",async()=>{if(!name.value.trim())throw Error("اكتب اسم الورد");const plan=updateCollection(col=>zadiNewPlan(col,{name:name.value,color:color.value,time:time.value,duration:durationForm.read()},source));activeId=plan.id;state=plan;await renderLibrary();await home()},true),btn("إلغاء",center))));
  }
  async function historyView(){
   state=readState();reset("history");heading.textContent="سجل "+zadiName(state.name);
@@ -1452,10 +1494,10 @@ function initDailyZadi(){
   const name=node("input");name.type="text";name.maxLength=80;name.value=zadiName(state.name);const color=colorField(state.color);
   body.append(card(title("اسم وغلاف كتاب الزاد"),field("اسم الزاد",name),field("لون الغلاف",color),btn("حفظ الاسم",async()=>{if(!name.value.trim())throw Error("اكتب اسم الزاد");change(s=>{s.name=zadiName(name.value);s.color=zadiColor(color.value)});heading.textContent="خصائص "+state.name;await renderLibrary();notice="تم حفظ اسم الزاد";showNotice()},true)));
   const menu=card(title("إدارة خطة القراءة"),node("p",state.books.length?"عدّل كتبك وحصصك دون تغيير الملفات الأصلية.":"ابدأ بإضافة كتاب وحدد صفحة البداية والنهاية وعدد الصفحات يوميًا."),row(btn("تعديل الكتب والحصص",home,true),btn("＋ إضافة كتاب",()=>editBook(null))),row(btn("أيام القراءة والتذكير",settings),btn("الفوائد والاقتباسات",notesView)),row(btn("عرض ورد اليوم",home),btn("تصدير ورد اليوم PDF",exportToday)));
-  body.append(menu);
+  body.append(menu);const durationForm=durationFields(state.duration);body.append(card(title("مدة الورد"),node("p",zadiDurationLabel(state,today())),durationForm.element,node("p","عند حفظ مدة جديدة، تبقى صفحات ورد اليوم الذي بدأته محفوظة؛ يبدأ توزيع المدة الجديدة من الورد التالي."),btn("حفظ مدة الورد",async()=>{const duration=durationForm.read();change(s=>{s.duration=duration.mode==="fixed"?{...duration,start:s.sessions[today()]?.items.length?zadiDateAdd(today(),1):null}:duration});await properties();notice="تم حفظ مدة الورد";showNotice()},true)));
   const list=card(title("الكتب في الزاد · "+state.books.length));
   if(!state.books.length)list.append(node("p","لا توجد كتب في خطتك بعد."));
-  for(const b of state.books){list.append(card(title(bookName(b.id)),node("p","الحصة اليومية: "+b.quota+" · "+(b.next>b.end?"مكتمل":"صفحة الاستئناف: "+b.next)+" · النهاية: "+b.end),btn("تعديل إعدادات الكتاب",()=>editBook(b.id))))}
+  for(const b of state.books){list.append(card(title(bookName(b.id)),node("p","الحصة اليومية: "+zadiQuota(state,b,today())+" · "+(b.next>b.end?"مكتمل":"صفحة الاستئناف: "+b.next)+" · النهاية: "+b.end),btn("تعديل إعدادات الكتاب",()=>editBook(b.id))))}
   body.append(list,card(title("رسائل التشجيع"),node("p","تظهر رسالة تحفيزية مختلفة عند إتمام الورد اليومي، مرة واحدة لكل ورد في اليوم.")),card(title("إدارة الورد"),row(btn("جميع الأوراد",center),btn("سجل الأوراد السابقة",historyView),btn("نسخ الورد",()=>createView(state))),row(btn(state.paused?"استئناف الورد":"إيقاف الورد مؤقتًا",async()=>{change(s=>{s.paused=!s.paused});await properties()}),btn(state.archived?"إلغاء الأرشفة":"أرشفة الورد",async()=>{change(s=>{s.archived=!s.archived});await center()})),btn("حذف الورد",async()=>{if(!confirm("حذف هذا الورد وتقدمه وفوائده فقط؟ تبقى ملفات الكتب الأصلية في المكتبة."))return;updateCollection(col=>{col.plans=col.plans.filter(p=>p.id!==activeId)});await center();await renderLibrary()})));
  }
 
