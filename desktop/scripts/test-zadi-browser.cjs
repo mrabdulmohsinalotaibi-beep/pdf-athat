@@ -35,6 +35,7 @@ async function exercise(browserType,device,label,base){
    try{return await new Promise((ok,no)=>{const r=db.transaction('documents','readonly').objectStore('documents').getAll();r.onsuccess=()=>ok(r.result.map(d=>[d.name,d.id]));r.onerror=()=>no(new Error(String(r.error)))})}finally{db.close()}
   });
   const idFor=Object.fromEntries(importedIds.map(([name,id])=>[name.replace(/\.pdf$/,''),id]));
+  if(label==='iphone-webkit'){const stored=await page.evaluate(async()=>{const db=await new Promise((ok,no)=>{const r=indexedDB.open('pdf-athat-v1');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});try{return await new Promise((ok,no)=>{const r=db.transaction('documents','readonly').objectStore('documents').getAll();r.onsuccess=()=>ok(r.result.every(d=>d.file instanceof ArrayBuffer&&d.file.byteLength>0));r.onerror=()=>no(r.error)})}finally{db.close()}});assert.equal(stored,true,'WebKit must retain actual PDF bytes in IndexedDB')}
   assert.equal(Object.keys(idFor).length,3);
   await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.ready==='yes',null,{timeout:45000});
   const dialog=page.locator('#dailyZadiPage');
@@ -48,7 +49,7 @@ async function exercise(browserType,device,label,base){
   await open();await click('تعديل الكتب والحصص');
   const fits=await dialog.evaluate(el=>({width:el.getBoundingClientRect().width,viewport:innerWidth}));assert(fits.width<=fits.viewport+1,'Zadi page exceeds mobile viewport');
   for(const [id,start] of [['a',13],['b',9],['c',30]]){
-   await click('＋ اختيار كتاب من مكتبتي');const select=dialog.locator('select');await select.waitFor();
+   await click('＋ اختيار كتاب من مكتبتي');const select=dialog.getByLabel('الكتاب',{exact:true});await select.waitFor();
    await dialog.getByLabel('صفحة البداية',{exact:true}).waitFor({timeout:45000});
    if(await select.inputValue()!==idFor[id]){await select.selectOption(idFor[id]);await dialog.getByLabel('صفحة البداية',{exact:true}).waitFor({timeout:45000})}
    await dialog.getByLabel('صفحة البداية',{exact:true}).fill(String(start));
