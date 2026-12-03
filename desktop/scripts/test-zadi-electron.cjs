@@ -69,9 +69,19 @@ async function run(){
   await dialog.getByText('تم تصدير زاد اليوم',{exact:true}).waitFor({timeout:45000});
   const exported=fs.readdirSync(saveDir).find(n=>n.startsWith('Zadi-')&&n.endsWith('.pdf'));
   assert(exported,'Missing exported PDF');assert.equal((await PDFDocument.load(fs.readFileSync(path.join(saveDir,exported)))).getPageCount(),6);
-  await click('المكتبة');await page.locator('#libraryQuickZadi').click();await dialog.getByRole('heading',{name:'إنشاء ورد جديد',exact:true}).waitFor();assert.equal(await dialog.getByLabel('اسم الورد',{exact:true}).inputValue(),'الورد الثاني');await click('إنشاء الورد الجديد');await dialog.getByRole('heading',{name:'خطتي القرائية'}).waitFor();
+  await click('المكتبة');await page.locator('#libraryQuickZadi').click();await dialog.getByRole('heading',{name:'إنشاء ورد جديد',exact:true}).waitFor();assert.equal(await dialog.getByLabel('اسم الورد',{exact:true}).inputValue(),'الورد الثاني');await dialog.getByLabel('نوع مدة الورد',{exact:true}).selectOption('fixed');await dialog.getByLabel('عدد أيام القراءة',{exact:true}).fill('4');await click('إنشاء الورد الجديد');await dialog.getByRole('heading',{name:'خطتي القرائية'}).waitFor();
   const collection=await page.evaluate(()=>JSON.parse(localStorage.getItem('pdf-athat-zadi-v1:pdf-athat-v1')));
   assert.equal(collection.plans.length,2);assert.deepEqual(collection.plans[0],s);assert.equal(collection.plans[1].books.length,0);assert.deepEqual(collection.plans[1].sessions,{});
+  assert.deepEqual(collection.plans[1].duration,{mode:'fixed',days:4,start:null});
+  await click('＋ اختيار كتاب من مكتبتي');
+  await dialog.getByLabel('صفحة البداية',{exact:true}).fill('3');await dialog.getByLabel('صفحة النهاية',{exact:true}).fill('12');
+  const autoQuota=dialog.getByLabel('الصفحات يوميًا',{exact:true});assert.equal(await autoQuota.inputValue(),'3');assert.equal(await autoQuota.getAttribute('readonly'),'');
+  await click('حفظ الخطة');await dialog.getByRole('heading',{name:'خطتي القرائية'}).waitFor();
+  await click('ابدأ / استأنف زاد اليوم');await dialog.locator('canvas[aria-label="صفحة الملف 3"]').waitFor();
+  await click('تمت قراءة الصفحة · التالي');await dialog.locator('canvas[aria-label="صفحة الملف 4"]').waitFor();
+  await click('خروج وحفظ التقدم');
+  const fixed=await page.evaluate(()=>JSON.parse(localStorage.getItem('pdf-athat-zadi-v1:pdf-athat-v1')));
+  assert.deepEqual(fixed.plans[0],s);assert.equal(fixed.plans[1].books[0].next,4);assert.ok(fixed.plans[1].duration.start);assert.equal(Object.values(fixed.plans[1].sessions)[0].items[0].to,5);
   await click('المكتبة');assert.equal(await page.locator('#libraryCards .zadi-smart-book').count(),2);
   console.log('PASS: real PDF preview, 3-book sequence, saved note, restart/resume, and six-page export');
  }catch(error){if(page)try{fs.mkdirSync(path.join(root,'test-results'),{recursive:true});await page.screenshot({path:path.join(root,'test-results','zadi-failure.png')})}catch{}throw error}
