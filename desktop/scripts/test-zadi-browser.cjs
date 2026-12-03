@@ -103,7 +103,19 @@ async function exercise(browserType,device,label,base){
   await click('خروج وحفظ التقدم');
   const fixed=await page.evaluate(()=>JSON.parse(localStorage.getItem('pdf-athat-zadi-v1:pdf-athat-v1')));
   assert.deepEqual(fixed.plans[0],s);assert.equal(fixed.plans[1].books[0].next,4);assert.ok(fixed.plans[1].duration.start);assert.equal(Object.values(fixed.plans[1].sessions)[0].items[0].to,5);
-  await click('المكتبة');assert.equal(await page.locator('#libraryCards .zadi-smart-book').count(),2);
+  await click('خصائص الزاد');
+  await click('حذف من الورد');
+  await dialog.getByRole('heading',{name:'الكتب في الزاد · 0',exact:true}).waitFor();
+  const removed=await page.evaluate(()=>JSON.parse(localStorage.getItem('pdf-athat-zadi-v1:pdf-athat-v1')));
+  assert.deepEqual(removed.plans[0],s);assert.equal(removed.plans[1].books.length,0);
+  await click('＋ إضافة كتاب إلى الورد');
+  await dialog.getByLabel('صفحة البداية',{exact:true}).waitFor();
+  await click('إلغاء');
+  await dialog.getByRole('heading',{name:'الكتب في الزاد · 0',exact:true}).waitFor();
+  await click('حذف الورد');
+  await dialog.getByRole('heading',{name:'أورادي اليوم',exact:true}).waitFor();
+  await click('＋ إضافة ورد جديد');assert.equal(await dialog.getByLabel('اسم الورد',{exact:true}).inputValue(),'الورد الثاني');
+  await click('إلغاء');await click('المكتبة');assert.equal(await page.locator('#libraryCards .zadi-smart-book').count(),1);
   console.log('PASS: '+label+' mobile viewport, real PDF preview, 3-book sequence, persisted resume and six-page export');
  }catch(error){if(page)try{fs.mkdirSync(path.join(root,'test-results'),{recursive:true});await page.screenshot({path:path.join(root,'test-results','zadi-'+label+'.png')})}catch{}throw error}
  finally{if(browser)await browser.close();fs.rmSync(temp,{recursive:true,force:true})}
