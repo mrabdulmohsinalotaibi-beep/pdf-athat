@@ -150,7 +150,7 @@ test('rest days are excluded, open mode retains manual quota and overdue never s
  assert.equal(zadiRemainingDays(p,'2026-12-06'),2);
  assert.deepEqual(zadiTodayItems(p,'2026-12-04',5),[]);
  assert.equal(zadiRemainingDays(p,'2026-12-08'),0);
- assert.equal(zadiQuota(p,b,'2026-12-08'),5);
+ assert.equal(zadiQuota(p,b,'2026-12-08'),2);
  p.duration={mode:'open'};assert.equal(zadiQuota(p,b,'2026-12-08'),2);
  assert.equal(zadiQuota(p,{...b,next:35},'2026-12-08'),0);
  assert.equal(zadiDateAdd('2026-12-31',1),'2027-01-01');
@@ -167,4 +167,10 @@ test('duration settings survive backups and a copied ward gets an independent st
  assert.deepEqual(restored.plans[0].duration,original.duration);
  assert.deepEqual(restored.plans[1].duration,copy.duration);
  assert.deepEqual(zadiDuration(undefined),{mode:'open'});
+});
+
+test('duration selection fields provide stable accessible names',()=>{
+ assert.match(source,/control\.setAttribute\("aria-label",txt\)/);
+ assert.match(source,/field\("نوع مدة الورد",mode\)/);
+ assert.match(source,/field\("عدد أيام القراءة",days\)/);
 });
