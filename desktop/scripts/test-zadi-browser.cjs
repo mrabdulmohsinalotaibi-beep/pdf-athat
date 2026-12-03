@@ -62,7 +62,11 @@ async function exercise(browserType,device,label,base){
   await click('ابدأ / استأنف زاد اليوم');
   const next=dialog.getByRole('button',{name:'تمت قراءة الصفحة · التالي',exact:true});
   async function onPage(n){await dialog.locator('canvas[aria-label="صفحة الملف '+n+'"]').waitFor({timeout:45000});await next.waitFor({state:'visible'});await next.evaluate(el=>new Promise(ok=>{if(!el.disabled)return ok();const o=new MutationObserver(()=>{if(!el.disabled){o.disconnect();ok()}});o.observe(el,{attributes:true})}))}
-  await onPage(13);await click('حفظ فائدة');await dialog.getByLabel('نص الفائدة').fill('اختبار الفائدة');await click('حفظ الفائدة');
+  await onPage(13);await dialog.getByText('أدوات القراءة والفهرس',{exact:true}).click();
+  const canvas=dialog.locator('canvas[aria-label="صفحة الملف 13"]');
+  const initialWidth=await canvas.evaluate(el=>parseFloat(el.style.width));await click('تكبير ＋');assert.ok(await canvas.evaluate(el=>parseFloat(el.style.width))>initialWidth);
+  await click('تصغير −');await click('الوضع الليلي');assert.ok((await canvas.evaluate(el=>el.style.filter)).includes('invert'));await click('الوضع النهاري');
+  await dialog.getByText('أدوات القراءة والفهرس',{exact:true}).click();await click('حفظ فائدة');await dialog.getByLabel('نص الفائدة').fill('اختبار الفائدة');await click('حفظ الفائدة');
   await next.click();await onPage(14);
   await click('خروج وحفظ التقدم');await click('المكتبة');await page.locator('#libraryCards .zadi-smart-book').waitFor({state:'visible'});await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.ready==='yes',null,{timeout:45000});
   await open(true);await onPage(14);
@@ -115,7 +119,9 @@ async function exercise(browserType,device,label,base){
   await click('حذف الورد');
   await dialog.getByRole('heading',{name:'أورادي اليوم',exact:true}).waitFor();
   await click('＋ إضافة ورد جديد');assert.equal(await dialog.getByLabel('اسم الورد',{exact:true}).inputValue(),'الورد الثاني');
-  await click('إلغاء');await click('المكتبة');assert.equal(await page.locator('#libraryCards .zadi-smart-book').count(),1);
+  await click('إلغاء');await click('رحلتي مع القراءة');await dialog.getByRole('heading',{name:'الإنجازات',exact:true}).waitFor();await dialog.locator('.zadi-calendar-day').first().waitFor();
+  await click('جميع الأوراد');await click('دفتر الفوائد');await dialog.getByLabel('البحث في دفتر الفوائد',{exact:true}).fill('اختبار الفائدة');await dialog.getByText('اختبار الفائدة',{exact:true}).waitFor();
+  await click('جميع الأوراد');await click('المكتبة');assert.equal(await page.locator('#libraryCards .zadi-smart-book').count(),1);
   console.log('PASS: '+label+' mobile viewport, real PDF preview, 3-book sequence, persisted resume and six-page export');
  }catch(error){if(page)try{fs.mkdirSync(path.join(root,'test-results'),{recursive:true});await page.screenshot({path:path.join(root,'test-results','zadi-'+label+'.png')})}catch{}throw error}
  finally{if(browser)await browser.close();fs.rmSync(temp,{recursive:true,force:true})}
