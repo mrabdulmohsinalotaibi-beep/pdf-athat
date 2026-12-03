@@ -239,3 +239,20 @@ test('backup restores cycles, priority, categorized notes, highlights and prayer
  assert.equal(restored.books[0].cycles,2);assert.equal(restored.books[0].finishMode,'repeat');assert.equal(restored.priority,1);
  assert.deepEqual(restored.prayer,p.prayer);assert.equal(restored.notes[0].category,'تدبر');assert.equal(restored.highlights.length,1);assert.equal(restored.highlights[0].id,'new');assert.equal(zadiValidHighlight(p.highlights[1]),false);
 });
+
+test('WebKit byte storage preserves original PDF content and older Blob records',async()=>{
+ const code=app.slice(app.indexOf('function localPdfDocument(record)'),app.indexOf('const getAll=async s=>'));
+ const make=Function('navigator',code+'return {localPdfDocument,localPdfByteStorage,localPdfStorageRecord}');
+ const webkit=make({userAgent:'AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15'});
+ const chrome=make({userAgent:'AppleWebKit/537.36 Chrome/130.0.0.0'});
+ const bytes=new Uint8Array([37,80,68,70,45,1,2,3]);
+ const original={id:'test',file:new Blob([bytes],{type:'application/pdf'}),lastPage:13};
+ const stored=await webkit.localPdfStorageRecord(original);
+ assert.ok(stored.file instanceof ArrayBuffer);
+ const restored=webkit.localPdfDocument(stored);
+ assert.deepEqual(new Uint8Array(await restored.file.arrayBuffer()),bytes);
+ assert.equal(restored.lastPage,13);assert.equal(original.file instanceof Blob,true);
+ assert.equal(webkit.localPdfDocument(original),original);
+ assert.equal(await chrome.localPdfStorageRecord(original),original);
+ assert.ok((await chrome.localPdfStorageRecord(original,true)).file instanceof ArrayBuffer);
+});
