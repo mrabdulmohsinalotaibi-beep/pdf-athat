@@ -265,6 +265,7 @@
   const nowDate=new Date();
   const seconds=Number(new Intl.DateTimeFormat('en-GB',{second:'2-digit',timeZone:zone}).format(nowDate));
   const entries=prayers.map(([key,label])=>({key,label,when:minutes(data[key]),raw:data[key]})).filter(x=>x.when!==null);
+  const [dd,mm,yyyy]=day.split('-');window.__pdfAthatZadiPrayer={day:yyyy+'-'+mm+'-'+dd,zone,times:Object.fromEntries(entries.map(x=>[x.key,x.when]))};
   let next=entries.find(x=>x.when>current);
   const tomorrow=!next;
   if(!next)next=entries[0];
@@ -282,7 +283,7 @@
  }
  async function tick(){
   if(!data){if(document.visibilityState==='visible'&&!busy)await load();return}
-  if(day!==dateNow(zone)){data=null;lastAttempt=0;await load();return}
+  if(day!==dateNow(zone)){data=null;window.__pdfAthatZadiPrayer=null;lastAttempt=0;await load();return}
   hijri.textContent=hijriToday();render();
  }
  saveButton.onclick=async()=>{
@@ -292,14 +293,14 @@
    if(!/^[a-zA-Z][a-zA-Z\s.'-]{1,60}$/.test(city)||!/^([A-Z]{2})$/.test(country)){feedback.textContent='اكتب اسم المدينة بالإنجليزية ورمز الدولة من حرفين.';return}
    nextPlace={type:'city',city,country,label:city};
   }else nextPlace={type:'city',city:citySelect.value,country:'SA',label:cityChoices.find(x=>x[0]===citySelect.value)?.[1]||citySelect.value};
-  place=nextPlace;zone='Asia/Riyadh';localStorage.setItem(key,JSON.stringify(place));data=null;lastAttempt=0;dialog.close();toggleOpen(true);await load();
+  place=nextPlace;zone='Asia/Riyadh';localStorage.setItem(key,JSON.stringify(place));data=null;window.__pdfAthatZadiPrayer=null;lastAttempt=0;dialog.close();toggleOpen(true);await load();
  };
  locationButton.onclick=()=>{
   if(!navigator.geolocation){feedback.textContent='المتصفح لا يدعم تحديد الموقع';return}
   feedback.textContent='بانتظار إذن الموقع من المتصفح…';
   navigator.geolocation.getCurrentPosition(async position=>{
    place={type:'coords',latitude:Number(position.coords.latitude.toFixed(4)),longitude:Number(position.coords.longitude.toFixed(4)),label:'موقعي الحالي'};
-   localStorage.setItem(key,JSON.stringify(place));data=null;lastAttempt=0;dialog.close();toggleOpen(true);await load();
+   localStorage.setItem(key,JSON.stringify(place));data=null;window.__pdfAthatZadiPrayer=null;lastAttempt=0;dialog.close();toggleOpen(true);await load();
   },()=>{feedback.textContent='لم يُسمح بالموقع. اختر مدينتك يدويًا.'},{enableHighAccuracy:false,timeout:12000,maximumAge:600000});
  };
  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick()});
