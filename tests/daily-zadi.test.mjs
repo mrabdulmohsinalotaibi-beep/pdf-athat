@@ -23,7 +23,7 @@ test('Zadi module parses and keeps original document storage separate',()=>{
 });
 
 const helpers=app.slice(app.indexOf('// Zadi backup helpers:'),app.indexOf('// Zadi: account-scoped'));
-const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiNextNumber,zadiRemoveBook,zadiDuration,zadiRemainingDays,zadiQuota,zadiDateAdd,zadiPrepareBooks,zadiCycles,zadiExtendSession,zadiDefer,zadiStats,zadiEstimate,zadiPrayer,zadiPrayerDue,zadiValidHighlight}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiNextNumber,zadiRemoveBook,zadiDuration,zadiRemainingDays,zadiQuota,zadiDateAdd,zadiPrepareBooks,zadiCycles,zadiExtendSession,zadiDefer,zadiStats,zadiEstimate,zadiPrayer,zadiPrayerDue,zadiValidHighlight}')();
+const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiNextNumber,zadiRemoveBook,zadiDuration,zadiRemainingDays,zadiQuota,zadiApplyBookEdit,zadiDateAdd,zadiPrepareBooks,zadiCycles,zadiExtendSession,zadiDefer,zadiStats,zadiEstimate,zadiPrayer,zadiPrayerDue,zadiValidHighlight}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiNextNumber,zadiRemoveBook,zadiDuration,zadiRemainingDays,zadiQuota,zadiApplyBookEdit,zadiDateAdd,zadiPrepareBooks,zadiCycles,zadiExtendSession,zadiDefer,zadiStats,zadiEstimate,zadiPrayer,zadiPrayerDue,zadiValidHighlight}')();
 const fixture=()=>({books:[{id:'old',name:'كتاب',start:13,end:40,next:15,quota:2,paused:false}],days:[1,2],time:'08:30',sessions:{'2026-12-02':{items:[{id:'old',from:13,to:14,read:2}]}},notes:[{id:'old',page:13,text:'فائدة',date:'2026-12-02'}]});
 test('backup restores independent start, progress, notes and session references',()=>{
  const incoming=validateZadiBackup(fixture(),new Set(['old']));
@@ -255,4 +255,25 @@ test('WebKit byte storage preserves original PDF content and older Blob records'
  assert.equal(webkit.localPdfDocument(original),original);
  assert.equal(await chrome.localPdfStorageRecord(original),original);
  assert.ok((await chrome.localPdfStorageRecord(original,true)).file instanceof ArrayBuffer);
+});
+
+test('fixed duration permits a manual quota and restoring automatic calculation',()=>{
+ const p=fixture();p.duration={mode:'fixed',days:10,start:null};const b=p.books[0];
+ b.next=13;b.end=62;assert.equal(zadiQuota(p,b,'2026-12-03'),5);
+ zadiApplyBookEdit(p,'old','2026-12-03',{start:3,end:62,quota:7,manualQuota:true,finishMode:'finish'});
+ assert.equal(b.next,3);assert.equal(zadiQuota(p,b,'2026-12-03'),7);
+ const restored=mergeZadiCollection(null,validateZadiCollection(zadiCollection(p),new Set(['old'])),new Map([['old','old']])).plans[0];
+ assert.equal(restored.books[0].manualQuota,true);assert.equal(zadiQuota(restored,restored.books[0],'2026-12-03'),7);
+ zadiApplyBookEdit(p,'old','2026-12-03',{start:3,end:62,quota:6,manualQuota:false,finishMode:'finish'});
+ assert.equal(zadiQuota(p,b,'2026-12-03'),6);
+});
+test('editing a resume page preserves read history and changes only pending reading',()=>{
+ const p=fixture(),day='2026-12-02';const b=p.books[0];
+ p.sessions[day]={items:[{id:'old',from:13,to:16,read:0}]};b.next=13;
+ const edit=(start,quota)=>zadiApplyBookEdit(p,'old',day,{start,end:40,quota,manualQuota:true,finishMode:'finish'});
+ edit(20,4);assert.deepEqual(p.sessions[day].items[0],{id:'old',from:20,to:23,read:0});
+ zadiAdvanceProgress(p,day,'old',20);edit(21,6);assert.deepEqual(p.sessions[day].items[0],{id:'old',from:20,to:25,read:1});
+ edit(3,2);assert.equal(b.next,3);assert.deepEqual(p.sessions[day].items[0],{id:'old',from:20,to:20,read:1});
+ p.days=[0,1,2,3,4,5,6];assert.equal(zadiTodayItems(p,'2026-12-03',4)[0].from,3);
+ assert.equal(zadiStats([p]).pages,1);
 });
