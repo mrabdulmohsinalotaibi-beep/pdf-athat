@@ -23,7 +23,7 @@ test('Zadi module parses and keeps original document storage separate',()=>{
 });
 
 const helpers=app.slice(app.indexOf('// Zadi backup helpers:'),app.indexOf('// Zadi: account-scoped'));
-const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName}')();
+const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiDuration,zadiRemainingDays,zadiQuota,zadiDateAdd}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiDuration,zadiRemainingDays,zadiQuota,zadiDateAdd}')();
 const fixture=()=>({books:[{id:'old',name:'كتاب',start:13,end:40,next:15,quota:2,paused:false}],days:[1,2],time:'08:30',sessions:{'2026-12-02':{items:[{id:'old',from:13,to:14,read:2}]}},notes:[{id:'old',page:13,text:'فائدة',date:'2026-12-02'}]});
 test('backup restores independent start, progress, notes and session references',()=>{
  const incoming=validateZadiBackup(fixture(),new Set(['old']));
@@ -131,4 +131,40 @@ test('paused and archived plans do not schedule new reading, and ordinal numberi
  p.paused=true;assert.deepEqual(zadiTodayItems(p,'2026-12-03',2),[]);
  p.paused=false;p.archived=true;assert.deepEqual(zadiTodayItems(p,'2026-12-03',2),[]);
  assert.equal(zadiDefaultName(11),'الورد رقم 11');assert.equal(zadiDefaultName(2),'الورد الثاني');
+});
+
+test('fixed duration distributes only the selected pages across reading days',()=>{
+ const p={duration:{mode:'fixed',days:10,start:'2026-12-03'},days:[0,1,2,3,4,5,6],books:[{id:'a',next:13,end:112,quota:2},{id:'b',next:9,end:58,quota:2}],sessions:{}};
+ assert.deepEqual(zadiTodayItems(p,'2026-12-03',4).map(x=>[x.from,x.to]),[[13,22],[9,13]]);
+ assert.equal(zadiRemainingDays(p,'2026-12-03'),10);
+ p.books[0].next=23;p.books[1].next=14;
+ assert.equal(zadiRemainingDays(p,'2026-12-05'),8);
+ assert.equal(zadiQuota(p,p.books[0],'2026-12-05'),12);
+ assert.equal(zadiQuota(p,p.books[1],'2026-12-05'),6);
+ p.sessions['2026-12-05']={items:[{id:'a',from:23,to:34,read:2}]};
+ p.duration.days=30;
+ assert.deepEqual(zadiTodayItems(p,'2026-12-05',6),p.sessions['2026-12-05'].items);
+});
+test('rest days are excluded, open mode retains manual quota and overdue never skips',()=>{
+ const b={id:'a',next:30,end:34,quota:2},p={duration:{mode:'fixed',days:3,start:'2026-12-03'},days:[0,1,2,3,4],books:[b],sessions:{}};
+ assert.equal(zadiRemainingDays(p,'2026-12-06'),2);
+ assert.deepEqual(zadiTodayItems(p,'2026-12-04',5),[]);
+ assert.equal(zadiRemainingDays(p,'2026-12-08'),0);
+ assert.equal(zadiQuota(p,b,'2026-12-08'),5);
+ p.duration={mode:'open'};assert.equal(zadiQuota(p,b,'2026-12-08'),2);
+ assert.equal(zadiQuota(p,{...b,next:35},'2026-12-08'),0);
+ assert.equal(zadiDateAdd('2026-12-31',1),'2027-01-01');
+ assert.throws(()=>zadiDuration({mode:'fixed',days:0}));
+ assert.throws(()=>zadiDuration({mode:'fixed',days:10,start:'2026-02-30'}));
+});
+test('duration settings survive backups and a copied ward gets an independent start',()=>{
+ const col=zadiCollection(fixture());const original=col.plans[0];
+ original.duration={mode:'fixed',days:30,start:'2026-12-01'};
+ const copy=zadiNewPlan(col,{},original,'copy');
+ assert.deepEqual(copy.duration,{mode:'fixed',days:30,start:null});
+ const validated=validateZadiCollection(col,new Set(['old']));
+ const restored=mergeZadiCollection(null,validated,new Map([['old','new']]));
+ assert.deepEqual(restored.plans[0].duration,original.duration);
+ assert.deepEqual(restored.plans[1].duration,copy.duration);
+ assert.deepEqual(zadiDuration(undefined),{mode:'open'});
 });
