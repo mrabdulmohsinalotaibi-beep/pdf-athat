@@ -7,13 +7,13 @@ const path=require('node:path');
 if(process.env.ATHAT_TEST_USER_DATA){fs.mkdirSync(process.env.ATHAT_TEST_USER_DATA,{recursive:true});app.setPath('userData',process.env.ATHAT_TEST_USER_DATA)}
 
 function sanitizedFileName(name,kind){
- const extension=kind==='backup'?'.athatbackup':'.pdf';
+ const extension=kind==='backup'?'.athatbackup':kind==='text'?'.txt':kind==='png'?'.png':'.pdf';
  const safe=String(name||'PDF-ATHAT').replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').slice(0,180);
  return safe.toLowerCase().endsWith(extension)?safe:safe+extension;
 }
 ipcMain.handle('athat:save-file',async(event,args)=>{
  if(!window||event.sender!==window.webContents)throw Error('Unauthorized save request');
- if(!args||!['pdf','backup'].includes(args.kind))throw Error('Unsupported file kind');
+ if(!args||!['pdf','backup','text','png'].includes(args.kind))throw Error('Unsupported file kind');
  const filename=sanitizedFileName(args.name,args.kind);
  let buffer;
  const value=args.bytes;
@@ -30,7 +30,7 @@ ipcMain.handle('athat:save-file',async(event,args)=>{
   const selected=await dialog.showSaveDialog(window,{
    title:'حفظ ملف PDF.ATHAT',
    defaultPath:filename,
-   filters:args.kind==='backup'?[{name:'نسخة احتياطية PDF.ATHAT',extensions:['athatbackup']}]:[{name:'ملف PDF',extensions:['pdf']}]
+   filters:args.kind==='backup'?[{name:'نسخة احتياطية PDF.ATHAT',extensions:['athatbackup']}]:args.kind==='text'?[{name:'ملف نصي',extensions:['txt']}]:args.kind==='png'?[{name:'صورة PNG',extensions:['png']}]:[{name:'ملف PDF',extensions:['pdf']}]
   });
   if(selected.canceled||!selected.filePath)return {saved:false};
   target=selected.filePath;
