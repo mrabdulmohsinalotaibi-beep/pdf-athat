@@ -79,7 +79,12 @@ async function run(){
   assert.deepEqual(collection.plans[1].duration,{mode:'fixed',days:4,start:null});
   await click('＋ اختيار كتاب من مكتبتي');
   await dialog.getByLabel('صفحة البداية',{exact:true}).fill('3');await dialog.getByLabel('صفحة النهاية',{exact:true}).fill('12');
-  const autoQuota=dialog.getByLabel('الصفحات يوميًا',{exact:true});assert.equal(await autoQuota.inputValue(),'3');assert.equal(await autoQuota.getAttribute('readonly'),'');
+  const autoQuota=dialog.getByLabel('الصفحات يوميًا',{exact:true});assert.equal(await autoQuota.inputValue(),'3');assert.equal(await autoQuota.getAttribute('readonly'),null);
+  await dialog.getByRole('button',{name:'زيادة الصفحات يوميًا',exact:true}).click();assert.equal(await autoQuota.inputValue(),'4');
+  await dialog.getByRole('button',{name:'إنقاص الصفحات يوميًا',exact:true}).click();assert.equal(await autoQuota.inputValue(),'3');
+  await click('العودة للحساب التلقائي');
+  await dialog.getByRole('button',{name:'زيادة صفحة الاستئناف',exact:true}).click();assert.equal(await dialog.getByLabel('صفحة البداية',{exact:true}).inputValue(),'4');
+  await dialog.getByRole('button',{name:'إنقاص صفحة الاستئناف',exact:true}).click();assert.equal(await dialog.getByLabel('صفحة البداية',{exact:true}).inputValue(),'3');
   await click('حفظ الخطة');await dialog.getByRole('heading',{name:'خطتي القرائية'}).waitFor();
   await click('ابدأ / استأنف زاد اليوم');await dialog.locator('canvas[aria-label="صفحة الملف 3"]').waitFor();
   await click('تمت قراءة الصفحة · التالي');await dialog.locator('canvas[aria-label="صفحة الملف 4"]').waitFor();
@@ -87,6 +92,10 @@ async function run(){
   const fixed=await page.evaluate(()=>JSON.parse(localStorage.getItem('pdf-athat-zadi-v1:pdf-athat-v1')));
   assert.deepEqual(fixed.plans[0],s);assert.equal(fixed.plans[1].books[0].next,4);assert.ok(fixed.plans[1].duration.start);assert.equal(Object.values(fixed.plans[1].sessions)[0].items[0].to,5);
   await click('خصائص الزاد');
+  await click('تعديل إعدادات الكتاب');await dialog.getByLabel('صفحة الاستئناف',{exact:true}).fill('6');await dialog.getByLabel('الصفحات يوميًا',{exact:true}).fill('5');await click('حفظ الخطة');
+  await dialog.getByRole('heading',{name:'الكتب في الزاد · 1',exact:true}).waitFor();
+  const edited=await page.evaluate(()=>JSON.parse(localStorage.getItem('pdf-athat-zadi-v1:pdf-athat-v1')).plans[1]);
+  assert.equal(edited.books[0].next,6);assert.equal(edited.books[0].quota,5);assert.equal(edited.books[0].manualQuota,true);assert.equal(Object.values(edited.sessions)[0].items[0].read,1);
   await click('حذف من الورد');
   await dialog.getByRole('heading',{name:'الكتب في الزاد · 0',exact:true}).waitFor();
   const removed=await page.evaluate(()=>JSON.parse(localStorage.getItem('pdf-athat-zadi-v1:pdf-athat-v1')));
