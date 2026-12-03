@@ -1,5 +1,5 @@
 'use strict';
-const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),os=require('node:os'),assert=require('node:assert/strict');
 const {PDFDocument}=require('pdf-lib');
 const {chromium,webkit,devices}=require('playwright');
 const root=path.resolve(__dirname,'..'),dist=path.join(root,'dist');
@@ -9,11 +9,11 @@ const server=http.createServer((req,res)=>{
  catch{res.writeHead(404);res.end()}
 });
 async function exercise(browserType,device,label,base){
- let browser,page;
+ let browser,page;const temp=fs.mkdtempSync(path.join(os.tmpdir(),'zadi-browser-'));
  try{
   browser=await browserType.launch({headless:true});const context=await browser.newContext({...device,acceptDownloads:true});
   page=await context.newPage();page.setDefaultTimeout(45000);
-  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error'||m.type()==='warning')console.log('Browser '+m.type()+': '+m.text())});
   await page.goto(base);
   await page.waitForFunction(()=>document.documentElement.dataset.ready==='yes',null,{timeout:45000});
   const originals=[];
@@ -23,7 +23,9 @@ async function exercise(browserType,device,label,base){
   }
   // Import through the public file picker, rather than serializing a synthetic IndexedDB transaction across WebKit's bridge.
   for(const d of originals){
-   await page.locator('#file').setInputFiles({name:d.name,mimeType:'application/pdf',buffer:Buffer.from(d.bytes)});
+   const filePath=path.join(temp,d.name);fs.writeFileSync(filePath,Buffer.from(d.bytes));
+    const picker=page.locator(await page.locator('#libraryPage').isVisible()?'#file3':'#file2');
+    await picker.setInputFiles(filePath);
    await page.waitForFunction(name=>document.querySelector('#readerFileName')?.textContent===name&&!document.querySelector('#viewer')?.hidden,d.name);
    await page.waitForFunction(count=>document.querySelector('#readerPageInfo')?.textContent?.includes(' / '+count),d.count);
    await page.locator('#readerBack').click();await page.locator('#libraryPage').waitFor({state:'visible'});
@@ -104,7 +106,7 @@ async function exercise(browserType,device,label,base){
   await click('المكتبة');assert.equal(await page.locator('#libraryCards .zadi-smart-book').count(),2);
   console.log('PASS: '+label+' mobile viewport, real PDF preview, 3-book sequence, persisted resume and six-page export');
  }catch(error){if(page)try{fs.mkdirSync(path.join(root,'test-results'),{recursive:true});await page.screenshot({path:path.join(root,'test-results','zadi-'+label+'.png')})}catch{}throw error}
- finally{if(browser)await browser.close()}
+ finally{if(browser)await browser.close();fs.rmSync(temp,{recursive:true,force:true})}
 }
 (async()=>{
  await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok)});
