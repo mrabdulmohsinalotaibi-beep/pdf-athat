@@ -23,7 +23,7 @@ test('Zadi module parses and keeps original document storage separate',()=>{
 });
 
 const helpers=app.slice(app.indexOf('// Zadi backup helpers:'),app.indexOf('// Zadi: account-scoped'));
-const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiDuration,zadiRemainingDays,zadiQuota,zadiDateAdd}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiDuration,zadiRemainingDays,zadiQuota,zadiDateAdd}')();
+const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiNextNumber,zadiRemoveBook,zadiDuration,zadiRemainingDays,zadiQuota,zadiDateAdd}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiNextNumber,zadiRemoveBook,zadiDuration,zadiRemainingDays,zadiQuota,zadiDateAdd}')();
 const fixture=()=>({books:[{id:'old',name:'كتاب',start:13,end:40,next:15,quota:2,paused:false}],days:[1,2],time:'08:30',sessions:{'2026-12-02':{items:[{id:'old',from:13,to:14,read:2}]}},notes:[{id:'old',page:13,text:'فائدة',date:'2026-12-02'}]});
 test('backup restores independent start, progress, notes and session references',()=>{
  const incoming=validateZadiBackup(fixture(),new Set(['old']));
@@ -117,7 +117,7 @@ test('legacy plan is preserved exactly and the next plan is independent',()=>{
  assert.equal(collection.plans[0].books[0].next,15);assert.equal(second.books[0].next,14);
  const copy=zadiNewPlan(collection,{},collection.plans[0],'copy');
  assert.equal(copy.name,'الورد الثالث');assert.equal(copy.books[0].next,13);assert.deepEqual(copy.sessions,{});assert.deepEqual(copy.notes,[]);
- collection.plans.splice(1,1);assert.equal(zadiNewPlan(collection,{},null,'fourth').name,'الورد الرابع');
+ collection.plans.splice(1,1);assert.equal(zadiNewPlan(collection,{},null,'fourth').name,'الورد الثاني');
 });
 test('multi-plan backup preserves separate history and remaps books independently',()=>{
  const col=zadiCollection(fixture());const p=zadiNewPlan(col,{name:'ثقافة',color:'#394F64'},col.plans[0],'second');p.archived=true;
@@ -173,4 +173,32 @@ test('duration selection fields provide stable accessible names',()=>{
  assert.match(source,/control\.setAttribute\("aria-label",txt\)/);
  assert.match(source,/field\("نوع مدة الورد",mode\)/);
  assert.match(source,/field\("عدد أيام القراءة",days\)/);
+});
+
+test('deleting all wards resets numbering, gaps are reused and archived wards are reserved',()=>{
+ const col=zadiCollection(fixture());col.nextNumber=99;col.plans=[];
+ assert.equal(zadiNextNumber(col),1);
+ const a=zadiNewPlan(col,{},null,'a'),b=zadiNewPlan(col,{},null,'b');
+ assert.equal(a.name,'الورد الأول');assert.equal(b.name,'الورد الثاني');
+ a.archived=true;assert.equal(zadiNextNumber(col),3);
+ col.plans=col.plans.filter(p=>p.id!=='a');
+ assert.equal(zadiNewPlan(col,{},null,'c').name,'الورد الأول');
+ assert.equal(b.number,2);
+});
+test('removing books keeps completed pages, notes and other plans intact',()=>{
+ const col=zadiCollection(fixture()),p=col.plans[0],copy=zadiNewPlan(col,{},p,'copy');
+ p.sessions['2026-12-03']={items:[{id:'old',from:15,to:18,read:1}]};
+ zadiRemoveBook(p,'old','2026-12-03');
+ assert.equal(p.books.length,0);
+ assert.deepEqual(p.sessions['2026-12-03'].items,[{id:'old',from:15,to:15,read:1}]);
+ assert.equal(p.sessions['2026-12-02'].items[0].read,2);assert.equal(p.notes.length,1);
+ assert.equal(copy.books.length,1);
+ copy.sessions['2026-12-03']={items:[{id:'old',from:13,to:14,read:0}]};
+ zadiRemoveBook(copy,'old','2026-12-03');assert.equal(copy.sessions['2026-12-03'],undefined);
+});
+test('properties expose direct add/remove book buttons and return to properties',()=>{
+ assert.match(source,/btn\("＋ إضافة كتاب إلى الورد",\(\)=>editBook\(null,properties\)/);
+ assert.match(source,/btn\("حذف من الورد",\(\)=>removeBook\(b.id,properties\)/);
+ assert.match(source,/change\(s=>zadiRemoveBook\(s,id,today\(\)\)\)/);
+ assert.match(source,/name\.value=zadiDefaultName\(ordinal\)/);
 });
