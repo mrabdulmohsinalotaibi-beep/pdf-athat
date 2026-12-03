@@ -17,13 +17,13 @@ test('last page never exceeds chosen end',()=>{
 test('Zadi module parses and keeps original document storage separate',()=>{
  assert.doesNotThrow(()=>Function(source));
  assert.match(source,/pdf-athat-zadi-v1:"\+db\.name/);
- assert.match(app,/x\.read\+\+;b\.next=Math\.max\(b\.next,n\+1\)/);
+ assert.match(app,/x\.read\+\+;const before=b\.next;b\.next=Math\.max\(b\.next,n\+1\)/);
  assert.match(source,/await out\.copyPages\(source/);
  assert.match(source,/localStorage\.setItem\(key,JSON\.stringify\(next\)\)/);
 });
 
 const helpers=app.slice(app.indexOf('// Zadi backup helpers:'),app.indexOf('// Zadi: account-scoped'));
-const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiNextNumber,zadiRemoveBook,zadiDuration,zadiRemainingDays,zadiQuota,zadiDateAdd}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiNextNumber,zadiRemoveBook,zadiDuration,zadiRemainingDays,zadiQuota,zadiDateAdd}')();
+const {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiNextNumber,zadiRemoveBook,zadiDuration,zadiRemainingDays,zadiQuota,zadiDateAdd,zadiPrepareBooks,zadiCycles,zadiExtendSession,zadiDefer,zadiStats,zadiEstimate,zadiPrayer,zadiPrayerDue,zadiValidHighlight}=Function(helpers+'return {validateZadiBackup,mergeZadiBackup,zadiName,zadiCompleted,zadiEncouragement,zadiPageAt,zadiResumeIndex,zadiAdvanceProgress,zadiCollection,zadiNewPlan,zadiTodayItems,validateZadiCollection,mergeZadiCollection,zadiDefaultName,zadiNextNumber,zadiRemoveBook,zadiDuration,zadiRemainingDays,zadiQuota,zadiDateAdd,zadiPrepareBooks,zadiCycles,zadiExtendSession,zadiDefer,zadiStats,zadiEstimate,zadiPrayer,zadiPrayerDue,zadiValidHighlight}')();
 const fixture=()=>({books:[{id:'old',name:'كتاب',start:13,end:40,next:15,quota:2,paused:false}],days:[1,2],time:'08:30',sessions:{'2026-12-02':{items:[{id:'old',from:13,to:14,read:2}]}},notes:[{id:'old',page:13,text:'فائدة',date:'2026-12-02'}]});
 test('backup restores independent start, progress, notes and session references',()=>{
  const incoming=validateZadiBackup(fixture(),new Set(['old']));
@@ -76,7 +76,7 @@ test('encouragement is meaningful only on completed nonempty reading sessions',(
  assert.equal(zadiCompleted({items:[{from:13,to:14,read:1}]}),false);
  assert.equal(zadiCompleted({items:[{from:13,to:14,read:2}]}),true);
  assert.notEqual(zadiEncouragement('2026-12-02'),zadiEncouragement('2026-12-03'));
- assert.match(app,/if\(zadiCompleted\(session\)&&!session\.celebrated\)/);
+ assert.match(app,/if\(zadiCompleted\(session\)&&!session\.celebrated&&!session\.deferred\)/);
  assert.match(source,/manage\.onclick=\(\)=>open\(false,true,s\.id\)/);
 });
 
@@ -201,4 +201,41 @@ test('properties expose direct add/remove book buttons and return to properties'
  assert.match(source,/btn\("حذف من الورد",\(\)=>removeBook\(b.id,properties\)/);
  assert.match(source,/change\(s=>zadiRemoveBook\(s,id,today\(\)\)\)/);
  assert.match(source,/name\.value=zadiDefaultName\(ordinal\)/);
+});
+
+test('repeat cycles restart only on a later day, and never on rereading',()=>{
+ const p=fixture();p.days=[0,1,2,3,4,5,6];const b=p.books[0];b.finishMode='repeat';b.end=15;b.next=15;
+ p.sessions['2026-12-03']={items:[{id:'old',from:15,to:15,read:0}]};
+ assert.equal(zadiAdvanceProgress(p,'2026-12-03','old',15),true);
+ assert.equal(b.cycles,1);assert.equal(b.next,16);assert.equal(zadiAdvanceProgress(p,'2026-12-03','old',15),false);assert.equal(b.cycles,1);
+ assert.equal(zadiPrepareBooks(p,'2026-12-03').length,0);
+ assert.equal(zadiTodayItems(p,'2026-12-04',5)[0].from,13);assert.equal(b.next,16);
+});
+test('extra pages and postponement do not skip or double count pages',()=>{
+ const p=fixture();p.days=[0,1,2,3,4,5,6];const d='2026-12-02';
+ zadiExtendSession(p,d,'old',3);assert.equal(p.sessions[d].items[0].to,17);assert.equal(p.books[0].next,15);
+ assert.equal(zadiAdvanceProgress(p,d,'old',15),false);assert.equal(p.books[0].next,16);
+ zadiDefer(p,d);assert.equal(p.sessions[d].items[0].to,15);assert.equal(p.sessions[d].deferred,true);
+ assert.equal(zadiTodayItems(p,'2026-12-03',4)[0].from,16);assert.throws(()=>zadiExtendSession(p,d,'old',2));
+ const stats=zadiStats([p]);assert.equal(stats.pages,3);assert.equal(stats.days[d].completed,0);assert.equal(stats.days[d].deferred,1);
+});
+test('statistics and forecast count actual dates and exclude rest days',()=>{
+ const p=fixture();p.days=[4,6];p.books[0].next=13;p.books[0].end=16;
+ assert.equal(zadiEstimate(p,p.books[0],'2026-12-03'),'2026-12-05');
+ p.sessions['2026-12-03']={items:[{id:'old',from:15,to:15,read:1}]};
+ assert.equal(zadiStats([p]).pages,3);assert.equal(zadiStats([p]).bestStreak,2);assert.equal(zadiStats([p],'2026-12-03','2026-12-03').pages,1);
+});
+test('prayer reminders require current daily timings and respect the offset',()=>{
+ const s={day:'2026-12-03',times:{Fajr:320}},p={key:'Fajr',offset:15};
+ assert.equal(zadiPrayerDue(p,s,'2026-12-03','05:34'),false);
+ assert.equal(zadiPrayerDue(p,s,'2026-12-03','05:35'),true);
+ assert.equal(zadiPrayerDue(p,s,'2026-12-04','06:00'),false);
+ assert.equal(zadiPrayer({key:'unknown'}),null);
+});
+test('backup restores cycles, priority, categorized notes, highlights and prayer setting',()=>{
+ const p=fixture();p.books[0].cycles=2;p.books[0].finishMode='repeat';p.books[0].completedOn='2026-12-01';p.priority=1;p.prayer={key:'Fajr',offset:10};p.notes[0].category='تدبر';
+ p.highlights=[{id:'old',page:13,x:.1,y:.1,w:.2,h:.1},{id:'old',page:13,x:.8,y:.1,w:.5,h:.1}];
+ const col=zadiCollection(p);const restored=mergeZadiCollection(null,validateZadiCollection(col,new Set(['old'])),new Map([['old','new']])).plans[0];
+ assert.equal(restored.books[0].cycles,2);assert.equal(restored.books[0].finishMode,'repeat');assert.equal(restored.priority,1);
+ assert.deepEqual(restored.prayer,p.prayer);assert.equal(restored.notes[0].category,'تدبر');assert.equal(restored.highlights.length,1);assert.equal(restored.highlights[0].id,'new');assert.equal(zadiValidHighlight(p.highlights[1]),false);
 });
