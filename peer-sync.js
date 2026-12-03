@@ -69,14 +69,27 @@ function openDB(){
   request.onerror=()=>reject(request.error);
  });
 }
+
+// Keep the old Blob format readable; WebKit can store PDF bytes without Blob backing files.
+function localPdfDocument(record){
+ if(record?.file instanceof ArrayBuffer)return {...record,file:new Blob([record.file],{type:"application/pdf"})};
+ return record;
+}
+const localPdfByteStorage=()=>/AppleWebKit/i.test(navigator.userAgent)&&!/Chrome\/|Chromium\/|Edg\/|OPR\//i.test(navigator.userAgent);
+async function localPdfStorageRecord(record,force=false){
+ if(record?.file instanceof Blob&&(force||localPdfByteStorage()))return {...record,file:await record.file.arrayBuffer()};
+ return record;
+}
+
 async function readAll(store){
  const db=await openDB();
  try{return await new Promise((resolve,reject)=>{
   const tx=db.transaction(store,'readonly'),req=tx.objectStore(store).getAll();
-  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+  req.onsuccess=()=>resolve(store==='documents'?req.result.map(localPdfDocument):req.result);req.onerror=()=>reject(req.error);
  })}finally{db.close()}
 }
 async function writeItem(store,item,addOnly=true){
+ if(store==='documents')item=await localPdfStorageRecord(item);
  const db=await openDB();
  try{return await new Promise((resolve,reject)=>{
   const tx=db.transaction(store,'readwrite'),table=tx.objectStore(store);
@@ -97,7 +110,7 @@ async function getOne(store,id){
  const db=await openDB();
  try{return await new Promise((resolve,reject)=>{
   const req=db.transaction(store,'readonly').objectStore(store).get(id);
-  req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);
+  req.onsuccess=()=>resolve(store==='documents'?localPdfDocument(req.result||null):req.result||null);req.onerror=()=>reject(req.error);
  })}finally{db.close()}
 }
 function notifyLibrary(){window.dispatchEvent(new Event('pdf-athat-sync-update'))}
